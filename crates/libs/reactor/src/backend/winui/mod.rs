@@ -437,6 +437,14 @@ enum ContainerChildren<'a> {
 
 /// Classify a `Handle` into its container shape. Returns `None` when the
 /// handle does not support children.
+/// Whether an `Image`/`Icon` source URI points at an SVG file, ignoring any
+/// query string or fragment (`file:///icon.svg?v=2` still counts).
+fn is_svg_uri(uri: &str) -> bool {
+    uri.split(['?', '#'])
+        .next()
+        .is_some_and(|path| path.to_ascii_lowercase().ends_with(".svg"))
+}
+
 fn classify_container(h: &Handle) -> Option<ContainerChildren<'_>> {
     match h {
         Handle::StackPanel(s) => Some(ContainerChildren::Panel(
@@ -1437,9 +1445,16 @@ impl Backend for WinUIBackend {
                     .and_then(|_| l.SetY2(p.y2)),
                 (Prop::ImageSource, PropValue::Str(s), Handle::Image(img)) => {
                     let uri = bindings::Uri::CreateUri(s.as_str())?;
-                    let bmp = bindings::BitmapImage::new()?;
-                    bmp.SetUriSource(&uri)?;
-                    img.SetSource(&bmp.cast::<bindings::ImageSource>()?)
+                    let src: bindings::ImageSource = if is_svg_uri(s) {
+                        let svg = bindings::SvgImageSource::new()?;
+                        svg.SetUriSource(&uri)?;
+                        svg.cast()?
+                    } else {
+                        let bmp = bindings::BitmapImage::new()?;
+                        bmp.SetUriSource(&uri)?;
+                        bmp.cast()?
+                    };
+                    img.SetSource(&src)
                 }
                 (Prop::ImageSource, PropValue::SurfaceImageSource(sis), Handle::Image(img)) => {
                     img.SetSource(&sis.image_source()?)
@@ -3548,11 +3563,19 @@ fn mount_static_tooltip_element(el: &Element) -> Option<bindings::UIElement> {
             let i = bindings::Image::new().ok()?;
             match &img.source {
                 ImageSource::Uri(uri_str) => {
-                    if let Ok(uri) = bindings::Uri::CreateUri(uri_str.as_str())
-                        && let Ok(bmp) = bindings::BitmapImage::new()
-                    {
-                        diag::dropped(bmp.SetUriSource(&uri));
-                        if let Ok(src) = bmp.cast::<bindings::ImageSource>() {
+                    if let Ok(uri) = bindings::Uri::CreateUri(uri_str.as_str()) {
+                        let src = if is_svg_uri(uri_str) {
+                            bindings::SvgImageSource::new().ok().and_then(|svg| {
+                                diag::dropped(svg.SetUriSource(&uri));
+                                svg.cast::<bindings::ImageSource>().ok()
+                            })
+                        } else {
+                            bindings::BitmapImage::new().ok().and_then(|bmp| {
+                                diag::dropped(bmp.SetUriSource(&uri));
+                                bmp.cast::<bindings::ImageSource>().ok()
+                            })
+                        };
+                        if let Some(src) = src {
                             diag::dropped(i.SetSource(&src));
                         }
                     }

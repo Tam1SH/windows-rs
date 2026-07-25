@@ -260,6 +260,8 @@ Microsoft::UI::Xaml::Media::ImageSource
 Microsoft::UI::Xaml::Media::Imaging::BitmapImage::CreateInstance
 Microsoft::UI::Xaml::Media::Imaging::IBitmapImage::put_UriSource
 Microsoft::UI::Xaml::Media::Imaging::SurfaceImageSource::CreateInstanceWithDimensions
+Microsoft::UI::Xaml::Media::Imaging::SvgImageSource::CreateInstance
+Microsoft::UI::Xaml::Media::Imaging::ISvgImageSource::put_UriSource
 Microsoft::UI::Xaml::Media::MicaBackdrop::CreateInstance
 Microsoft::UI::Xaml::Media::SolidColorBrush::CreateInstance
 Microsoft::UI::Xaml::Media::Stretch
