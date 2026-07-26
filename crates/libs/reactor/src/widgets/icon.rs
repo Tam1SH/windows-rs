@@ -19,6 +19,13 @@ pub enum Icon {
     Bitmap {
         /// The image URI.
         uri: String,
+        /// Explicit width/height in effective pixels. `BitmapIcon`/`ImageIcon`
+        /// have no intrinsic size of their own (unlike `SymbolIcon`/`FontIcon`,
+        /// sized by `FontSize`) - left `None`, WinUI falls back to whatever
+        /// the source image's own metadata implies, which for an SVG with
+        /// `width="1em"` (no font context to resolve it against) renders far
+        /// smaller than most callers want.
+        size: Option<f64>,
     },
     /// A glyph from a font (WinUI `FontIcon`). When `family` is `None`, the
     /// control's default icon font is used.
@@ -39,7 +46,17 @@ impl Icon {
     /// A bitmap icon loaded from a URI (e.g. `ms-appx:///Assets/logo.png` or an
     /// `https://` URL).
     pub fn bitmap(uri: impl Into<String>) -> Self {
-        Self::Bitmap { uri: uri.into() }
+        Self::Bitmap { uri: uri.into(), size: None }
+    }
+
+    /// Sets an explicit width/height (effective pixels) for a [`Icon::Bitmap`].
+    /// No-op on `Symbol`/`Font` icons, whose size instead follows the
+    /// control's `FontSize`.
+    pub fn with_size(mut self, size: f64) -> Self {
+        if let Self::Bitmap { size: s, .. } = &mut self {
+            *s = Some(size);
+        }
+        self
     }
 
     /// A font glyph rendered with the control's default icon font.

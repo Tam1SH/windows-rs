@@ -44,7 +44,8 @@ fn bitmap_icon_carries_uri() {
     assert_eq!(
         icon_value(&el),
         Some(PropValue::Icon(Icon::Bitmap {
-            uri: "ms-appx:///logo.png".into()
+            uri: "ms-appx:///logo.png".into(),
+            size: None,
         }))
     );
 }
