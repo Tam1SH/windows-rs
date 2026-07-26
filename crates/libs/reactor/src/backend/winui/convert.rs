@@ -41,6 +41,16 @@ pub(super) fn string_as_textblock(s: &str) -> Result<bindings::TextBlock> {
 pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
     match icon {
         Icon::Symbol(sym) => bindings::SymbolIcon::CreateInstanceWithSymbol(*sym)?.cast(),
+        // `BitmapIcon` can't render SVG (documented WinUI limitation), so SVG
+        // sources go through `ImageIcon` instead - it takes an arbitrary
+        // `ImageSource` (works with `SvgImageSource` as well as `BitmapImage`).
+        Icon::Bitmap { uri } if is_svg_uri(uri) => {
+            let image_icon = bindings::ImageIcon::new()?;
+            let svg = bindings::SvgImageSource::new()?;
+            svg.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;
+            image_icon.SetSource(&svg.cast::<bindings::ImageSource>()?)?;
+            image_icon.cast()
+        }
         Icon::Bitmap { uri } => {
             let bitmap_icon = bindings::BitmapIcon::new()?;
             bitmap_icon.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;

@@ -8655,6 +8655,57 @@ pub struct IImage_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, Stretch) -> windows_core::HRESULT,
 }
 windows_core::imp::define_interface!(
+    IImageIcon,
+    IImageIcon_Vtbl,
+    0x78a7b526_e635_59c6_93a1_d7e3c2fac6d5
+);
+impl windows_core::RuntimeType for IImageIcon {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl IImageIcon {
+    pub(crate) fn SetSource<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<ImageSource>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetSource)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+}
+#[repr(C)]
+pub struct IImageIcon_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Source: usize,
+    pub SetSource: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    IImageIconFactory,
+    IImageIconFactory_Vtbl,
+    0x235e0279_a7d0_5fda_a308_9b7cb9c4c912
+);
+impl windows_core::RuntimeType for IImageIconFactory {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct IImageIconFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
     IImageSource,
     IImageSource_Vtbl,
     0x6c2038f6_d6d5_55e9_9b9e_082f12dbff60
@@ -17314,6 +17365,61 @@ impl windows_core::RuntimeName for Image {
 }
 unsafe impl Send for Image {}
 unsafe impl Sync for Image {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImageIcon(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ImageIcon,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    ImageIcon,
+    IconElement,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl ImageIcon {
+    pub(crate) fn new() -> windows_core::Result<Self> {
+        Self::IImageIconFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::Type::from_abi(result__))
+        })
+    }
+    fn IImageIconFactory<R, F: FnOnce(&IImageIconFactory) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<ImageIcon, IImageIconFactory> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for ImageIcon {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IImageIcon>();
+}
+unsafe impl windows_core::Interface for ImageIcon {
+    type Vtable = <IImageIcon as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IImageIcon as windows_core::Interface>::IID;
+}
+impl core::ops::Deref for ImageIcon {
+    type Target = IImageIcon;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for ImageIcon {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.ImageIcon";
+}
+unsafe impl Send for ImageIcon {}
+unsafe impl Sync for ImageIcon {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageSource(windows_core::IUnknown);
