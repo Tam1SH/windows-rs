@@ -199,6 +199,7 @@ pub enum Prop {
     Maximum,
     MaxRating,
     MaxWidth,
+    FooterMenuItems,
     MenuFlyoutItems,
     MenuItems,
     Message,
