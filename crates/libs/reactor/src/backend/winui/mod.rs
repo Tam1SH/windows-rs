@@ -1366,7 +1366,7 @@ impl Backend for WinUIBackend {
                     ti.cast::<bindings::IFrameworkElement>()?.SetTag(&tag)
                 }
                 (Prop::MenuItems, PropValue::NavMenuItems(items), Handle::NavigationView(nv)) => {
-                    eprintln!("[DEBUG] NavigationView MenuItems prop rebuild ({} items)", items.len());
+                    eprintln!("[DEBUG] NavigationView MenuItems prop rebuild: {items:?}");
                     let menu = nv.MenuItems()?;
                     menu.Clear()?;
                     for item in items {
