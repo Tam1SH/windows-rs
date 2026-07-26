@@ -45,7 +45,21 @@ fn bitmap_icon_carries_uri() {
         icon_value(&el),
         Some(PropValue::Icon(Icon::Bitmap {
             uri: "ms-appx:///logo.png".into(),
-            size: None,
+        }))
+    );
+}
+
+#[test]
+fn svg_icon_carries_uri_and_size() {
+    let el: Element = Button::new("b")
+        .icon(Icon::svg("ms-appx:///logo.svg", 20.0, 20.0))
+        .into();
+    assert_eq!(
+        icon_value(&el),
+        Some(PropValue::Icon(Icon::Svg {
+            uri: "ms-appx:///logo.svg".into(),
+            width: 20.0,
+            height: 20.0,
         }))
     );
 }
