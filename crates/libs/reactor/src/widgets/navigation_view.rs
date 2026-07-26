@@ -40,6 +40,9 @@ pub struct NavigationView {
     pub key: Option<String>,
     pub modifiers: Modifiers,
     pub menu_items: Vec<NavViewItem>,
+    /// Pinned below the scrollable `menu_items`, separated by a divider
+    /// (WinUI `NavigationView.FooterMenuItems`) - e.g. a `Settings` entry.
+    pub footer_menu_items: Vec<NavViewItem>,
     pub content: Box<Element>,
     pub selected_tag: Option<String>,
     pub on_selection_changed: Option<Callback<String>>,
@@ -66,6 +69,7 @@ impl Default for NavigationView {
             key: None,
             modifiers: Modifiers::default(),
             menu_items: Vec::new(),
+            footer_menu_items: Vec::new(),
             content: Box::new(Element::Empty),
             selected_tag: None,
             on_selection_changed: None,
@@ -175,6 +179,10 @@ impl NavigationView {
         self.pane_footer = Some(Box::new(el.into()));
         self
     }
+    pub fn footer_menu_items<I: IntoIterator<Item = NavViewItem>>(mut self, items: I) -> Self {
+        self.footer_menu_items = items.into_iter().collect();
+        self
+    }
 }
 
 impl Widget for NavigationView {
@@ -184,6 +192,10 @@ impl Widget for NavigationView {
         out.push(Binding::Prop(
             Prop::MenuItems,
             PropValue::NavMenuItems(self.menu_items.clone()),
+        ));
+        out.push(Binding::Prop(
+            Prop::FooterMenuItems,
+            PropValue::NavMenuItems(self.footer_menu_items.clone()),
         ));
         if !self.is_back_button_visible {
             out.push(Binding::Prop(

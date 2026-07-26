@@ -1481,6 +1481,15 @@ impl Backend for WinUIBackend {
                     }
                     Ok(())
                 }
+                (Prop::FooterMenuItems, PropValue::NavMenuItems(items), Handle::NavigationView(nv)) => {
+                    let footer = nv.FooterMenuItems()?;
+                    footer.Clear()?;
+                    for item in items {
+                        let nv_item = build_nav_view_item(item)?;
+                        footer.Append(&nv_item)?;
+                    }
+                    Ok(())
+                }
                 (Prop::SelectedTag, PropValue::Str(tag), Handle::NavigationView(nv)) => {
                     select_nav_item_by_tag(nv, tag)
                 }
