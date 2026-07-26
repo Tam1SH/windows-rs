@@ -172,6 +172,15 @@ struct PointerRevokerSet {
     moved: Option<windows_core::EventRevoker>,
     entered: Option<windows_core::EventRevoker>,
     exited: Option<windows_core::EventRevoker>,
+    /// The subscribed closures read through this cell rather than closing
+    /// over a `Callback` directly, so a later `set_pointer_handlers` call
+    /// with a fresh (but `Rc`-non-identical - `Callback::eq` is `Rc::ptr_eq`,
+    /// and a widget's closures are rebuilt every render) set of handlers can
+    /// just update its contents instead of revoking and resubscribing the
+    /// native events. That resubscribe was silently ending an in-progress
+    /// pointer capture (e.g. a resize-handle drag stopped after one event),
+    /// since it happened on every single `PointerMoved` while dragging.
+    current: Rc<RefCell<PointerHandlers>>,
 }
 
 #[derive(Default)]
@@ -3012,62 +3021,79 @@ impl Backend for WinUIBackend {
     }
 
     fn set_pointer_handlers(&mut self, id: ControlId, handlers: Option<&PointerHandlers>) {
-        // Tear down any previous handlers before reattaching, so a
-        // per-render conditional doesn't leak event tokens.
-        let prev = self.pointer_revokers.borrow_mut().remove(&id);
+        // If native events are already subscribed for this control, just
+        // update the handlers the subscribed closures read through - do not
+        // revoke/resubscribe (see `PointerRevokerSet::current`'s doc comment
+        // for why that broke in-progress drags).
+        if let Some(existing) = self.pointer_revokers.borrow().get(&id) {
+            *existing.current.borrow_mut() = handlers.cloned().unwrap_or_default();
+            if handlers.is_some() {
+                return;
+            }
+        }
+        if handlers.is_none() {
+            self.pointer_revokers.borrow_mut().remove(&id);
+            return;
+        }
+
         let map = self.controls.borrow();
         let Some(handle) = map.get(&id) else {
             return;
         };
         let ui = handle.as_ui_element();
-        drop(prev);
 
-        let Some(handlers) = handlers else {
-            return;
-        };
-        let mut tokens = PointerRevokerSet::default();
+        let mut set = PointerRevokerSet::default();
+        set.current = Rc::new(RefCell::new(handlers.cloned().unwrap_or_default()));
 
-        if let Some(cb) = handlers.on_tapped.clone() {
-            tokens.tapped = ui
+        {
+            let current = set.current.clone();
+            set.tapped = ui
                 .Tapped(move |_sender, _args| {
-                    cb.invoke(());
+                    if let Some(cb) = &current.borrow().on_tapped {
+                        cb.invoke(());
+                    }
                 })
                 .ok();
         }
 
-        if let Some(cb) = handlers.on_right_tapped.clone() {
-            tokens.right_tapped = ui
+        {
+            let current = set.current.clone();
+            set.right_tapped = ui
                 .RightTapped(move |_sender, _args| {
-                    cb.invoke(());
+                    if let Some(cb) = &current.borrow().on_right_tapped {
+                        cb.invoke(());
+                    }
                 })
                 .ok();
         }
 
-        // Widgets that track `on_pointer_moved` are drag-style (e.g. a resize
-        // handle): without capturing the pointer on press, `PointerMoved`
-        // stops firing the instant the cursor outruns the (usually thin)
-        // element during a fast drag.
-        let wants_capture = handlers.on_pointer_moved.is_some();
-
-        if let Some(cb) = handlers.on_pointer_pressed.clone() {
+        {
+            let current = set.current.clone();
             let element = ui.clone();
-            tokens.pressed = ui
+            set.pressed = ui
                 .PointerPressed(move |_sender, args| {
-                    if wants_capture
+                    // Widgets that track `on_pointer_moved` are drag-style (e.g.
+                    // a resize handle): without capturing the pointer on press,
+                    // `PointerMoved` stops firing the instant the cursor outruns
+                    // the (usually thin) element during a fast drag.
+                    if current.borrow().on_pointer_moved.is_some()
                         && let Some(a) = args.as_ref()
                         && let Ok(pointer) = a.Pointer()
                     {
                         diag::dropped(element.CapturePointer(&pointer));
                     }
                     let info = pointer_event_info(&element, args);
-                    cb.invoke(info);
+                    if let Some(cb) = &current.borrow().on_pointer_pressed {
+                        cb.invoke(info);
+                    }
                 })
                 .ok();
         }
 
-        if let Some(cb) = handlers.on_pointer_released.clone() {
+        {
+            let current = set.current.clone();
             let element = ui.clone();
-            tokens.released = ui
+            set.released = ui
                 .PointerReleased(move |_sender, args| {
                     if let Some(a) = args.as_ref()
                         && let Ok(pointer) = a.Pointer()
@@ -3075,40 +3101,52 @@ impl Backend for WinUIBackend {
                         diag::dropped(element.ReleasePointerCapture(&pointer));
                     }
                     let info = pointer_event_info(&element, args);
-                    cb.invoke(info);
+                    if let Some(cb) = &current.borrow().on_pointer_released {
+                        cb.invoke(info);
+                    }
                 })
                 .ok();
         }
 
-        if let Some(cb) = handlers.on_pointer_moved.clone() {
+        {
+            let current = set.current.clone();
             let element = ui.clone();
-            tokens.moved = ui
+            set.moved = ui
                 .PointerMoved(move |_sender, args| {
                     let info = pointer_event_info(&element, args);
-                    cb.invoke(info);
+                    if let Some(cb) = &current.borrow().on_pointer_moved {
+                        cb.invoke(info);
+                    }
                 })
                 .ok();
         }
 
-        if let Some(cb) = handlers.on_pointer_entered.clone() {
+        {
+            let current = set.current.clone();
             let element = ui.clone();
-            tokens.entered = ui
+            set.entered = ui
                 .PointerEntered(move |_sender, args| {
                     let info = pointer_event_info(&element, args);
-                    cb.invoke(info);
+                    if let Some(cb) = &current.borrow().on_pointer_entered {
+                        cb.invoke(info);
+                    }
                 })
                 .ok();
         }
 
-        if let Some(cb) = handlers.on_pointer_exited.clone() {
-            tokens.exited = ui
+        {
+            let current = set.current.clone();
+            set.exited = ui
                 .PointerExited(move |_sender, _args| {
-                    cb.invoke(());
+                    if let Some(cb) = &current.borrow().on_pointer_exited {
+                        cb.invoke(());
+                    }
                 })
                 .ok();
         }
 
-        self.pointer_revokers.borrow_mut().insert(id, tokens);
+        drop(map);
+        self.pointer_revokers.borrow_mut().insert(id, set);
     }
 
     fn set_drag_handlers(&mut self, id: ControlId, handlers: Option<&DragHandlers>) {
