@@ -60,7 +60,13 @@ impl<B: Backend> Reconciler<B> {
             match b {
                 Binding::Prop(p, v) => match find_prop(old, *p) {
                     Some(ov) if ov == v => {}
-                    _ => self.backend.set_prop(id, *p, v),
+                    Some(ov) => {
+                        if matches!(p, Prop::MenuItems) {
+                            eprintln!("[DEBUG] MenuItems prop differs:\n  old={ov:?}\n  new={v:?}");
+                        }
+                        self.backend.set_prop(id, *p, v)
+                    }
+                    None => self.backend.set_prop(id, *p, v),
                 },
                 Binding::Event(e, new_h) => {
                     let old_inner: Option<&_> = find_event(old, *e).and_then(|o| o.as_ref());
