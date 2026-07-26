@@ -83,6 +83,23 @@ pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
     }
 }
 
+/// Builds the WinUI `IconSource` for an [`Icon`], for controls whose icon
+/// slot takes an `IconSource` rather than an `IconElement` (e.g.
+/// `TitleBar.IconSource`). Only `Bitmap`/`Svg` are supported so far - add
+/// `SymbolIconSource`/`FontIconSource` if a caller needs them.
+pub(super) fn build_icon_source(icon: &Icon) -> Result<bindings::IconSource> {
+    match icon {
+        Icon::Bitmap { uri } | Icon::Svg { uri, .. } => {
+            let source = bindings::ImageIconSource::new()?;
+            source.SetImageSource(&image_source_for_uri(uri)?)?;
+            source.cast()
+        }
+        Icon::Symbol(_) | Icon::Font { .. } => {
+            unreachable!("build_icon_source: Symbol/Font IconSource not implemented yet")
+        }
+    }
+}
+
 /// Builds a horizontal `StackPanel` of an `Image` (sized to `width`x`height`
 /// when given) plus a label `TextBlock`, for use as a `NavigationViewItem`'s
 /// `Content` in place of `Icon`+`SetIcon` - `NavigationViewItemPresenter`

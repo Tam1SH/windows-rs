@@ -1406,6 +1406,10 @@ impl Backend for WinUIBackend {
                     }
                     Ok(())
                 }
+                (Prop::Icon, PropValue::Icon(icon), Handle::TitleBar(tb)) => {
+                    tb.SetIconSource(&build_icon_source(icon)?)
+                }
+                (Prop::Icon, PropValue::Unset, Handle::TitleBar(tb)) => tb.SetIconSource(None),
                 (Prop::IsBackButtonVisible, PropValue::Bool(v), Handle::NavigationView(nv)) => {
                     let val = if *v {
                         bindings::NavigationViewBackButtonVisible::Auto

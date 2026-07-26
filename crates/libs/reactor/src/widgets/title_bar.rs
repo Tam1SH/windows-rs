@@ -16,6 +16,7 @@ pub struct TitleBar {
     pub content_element: Option<Box<Element>>,
     /// Element placed in the TitleBar's `RightHeader` slot (trailing area).
     pub footer_element: Option<Box<Element>>,
+    pub icon: Option<Icon>,
 }
 impl TitleBar {
     pub fn new(title: impl Into<String>) -> Self {
@@ -60,6 +61,10 @@ impl TitleBar {
         self.is_tall = v;
         self
     }
+    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
 }
 
 impl Widget for TitleBar {
@@ -70,6 +75,9 @@ impl Widget for TitleBar {
             Prop::Tall,
             PropValue::Bool(self.is_tall),
         ));
+        if let Some(v) = &self.icon {
+            out.push(Binding::Prop(Prop::Icon, PropValue::Icon(v.clone())));
+        }
         out
     }
     /// Maps to WinUI `TitleBar.Content`.
