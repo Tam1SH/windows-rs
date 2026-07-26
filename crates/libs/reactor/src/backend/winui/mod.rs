@@ -1444,17 +1444,7 @@ impl Backend for WinUIBackend {
                     .and_then(|_| l.SetX2(p.x2))
                     .and_then(|_| l.SetY2(p.y2)),
                 (Prop::ImageSource, PropValue::Str(s), Handle::Image(img)) => {
-                    let uri = bindings::Uri::CreateUri(s.as_str())?;
-                    let src: bindings::ImageSource = if is_svg_uri(s) {
-                        let svg = bindings::SvgImageSource::new()?;
-                        svg.SetUriSource(&uri)?;
-                        svg.cast()?
-                    } else {
-                        let bmp = bindings::BitmapImage::new()?;
-                        bmp.SetUriSource(&uri)?;
-                        bmp.cast()?
-                    };
-                    img.SetSource(&src)
+                    img.SetSource(&image_source_for_uri(s)?)
                 }
                 (Prop::ImageSource, PropValue::SurfaceImageSource(sis), Handle::Image(img)) => {
                     img.SetSource(&sis.image_source()?)
@@ -3563,21 +3553,8 @@ fn mount_static_tooltip_element(el: &Element) -> Option<bindings::UIElement> {
             let i = bindings::Image::new().ok()?;
             match &img.source {
                 ImageSource::Uri(uri_str) => {
-                    if let Ok(uri) = bindings::Uri::CreateUri(uri_str.as_str()) {
-                        let src = if is_svg_uri(uri_str) {
-                            bindings::SvgImageSource::new().ok().and_then(|svg| {
-                                diag::dropped(svg.SetUriSource(&uri));
-                                svg.cast::<bindings::ImageSource>().ok()
-                            })
-                        } else {
-                            bindings::BitmapImage::new().ok().and_then(|bmp| {
-                                diag::dropped(bmp.SetUriSource(&uri));
-                                bmp.cast::<bindings::ImageSource>().ok()
-                            })
-                        };
-                        if let Some(src) = src {
-                            diag::dropped(i.SetSource(&src));
-                        }
+                    if let Ok(src) = image_source_for_uri(uri_str) {
+                        diag::dropped(i.SetSource(&src));
                     }
                 }
                 ImageSource::Surface(sis) => {

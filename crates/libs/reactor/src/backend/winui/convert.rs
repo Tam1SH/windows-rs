@@ -36,6 +36,21 @@ pub(super) fn string_as_textblock(s: &str) -> Result<bindings::TextBlock> {
     Ok(tb)
 }
 
+/// Builds the WinUI `ImageSource` for a URI, dispatching to `SvgImageSource`
+/// or `BitmapImage` by extension.
+pub(super) fn image_source_for_uri(uri: &str) -> Result<bindings::ImageSource> {
+    let xaml_uri = bindings::Uri::CreateUri(uri)?;
+    if is_svg_uri(uri) {
+        let svg = bindings::SvgImageSource::new()?;
+        svg.SetUriSource(&xaml_uri)?;
+        svg.cast()
+    } else {
+        let bmp = bindings::BitmapImage::new()?;
+        bmp.SetUriSource(&xaml_uri)?;
+        bmp.cast()
+    }
+}
+
 /// Builds the WinUI `IconElement` for an [`Icon`], dispatching to the matching
 /// concrete type: `SymbolIcon`, `BitmapIcon`, `ImageIcon`, or `FontIcon`.
 pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
@@ -51,9 +66,7 @@ pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
         }
         Icon::Svg { uri, width, height } => {
             let image_icon = bindings::ImageIcon::new()?;
-            let svg = bindings::SvgImageSource::new()?;
-            svg.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;
-            image_icon.SetSource(&svg.cast::<bindings::ImageSource>()?)?;
+            image_icon.SetSource(&image_source_for_uri(uri)?)?;
             let element: bindings::IFrameworkElement = image_icon.cast()?;
             element.SetWidth(*width)?;
             element.SetHeight(*height)?;
@@ -70,6 +83,35 @@ pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
     }
 }
 
+/// Builds a horizontal `StackPanel` of an `Image` (sized to `width`x`height`
+/// when given) plus a label `TextBlock`, for use as a `NavigationViewItem`'s
+/// `Content` in place of `Icon`+`SetIcon` - `NavigationViewItemPresenter`
+/// clamps `IconElement`s to a fixed 16x16 box regardless of their own
+/// `Width`/`Height` (a long-standing WinUI limitation, microsoft-ui-xaml#1710),
+/// so a plain `Image` in `Content` is the only way to render it larger.
+fn build_icon_label_content(
+    uri: &str,
+    size: Option<(f64, f64)>,
+    label: &str,
+) -> Result<bindings::StackPanel> {
+    let panel = bindings::StackPanel::new()?;
+    panel.SetOrientation(Orientation::Horizontal)?;
+    panel.SetSpacing(12.0)?;
+
+    let image = bindings::Image::new()?;
+    image.SetSource(&image_source_for_uri(uri)?)?;
+    if let Some((width, height)) = size {
+        let element: bindings::IFrameworkElement = image.cast()?;
+        element.SetWidth(width)?;
+        element.SetHeight(height)?;
+    }
+    let children = panel.cast::<bindings::IPanel>()?.Children()?;
+    children.Append(&image)?;
+    children.Append(&string_as_textblock(label)?)?;
+
+    Ok(panel)
+}
+
 pub(super) fn build_nav_view_item(item: &NavViewItem) -> Result<windows_core::IInspectable> {
     if item.is_header {
         let h = bindings::NavigationViewItemHeader::new()?;
@@ -78,19 +120,31 @@ pub(super) fn build_nav_view_item(item: &NavViewItem) -> Result<windows_core::II
         return h.cast();
     }
     let nv_item = bindings::NavigationViewItem::new()?;
-    let tb = string_as_textblock(&item.content)?;
-    nv_item
-        .cast::<bindings::IContentControl>()?
-        .SetContent(&tb)?;
+    let content_control = nv_item.cast::<bindings::IContentControl>()?;
+    match &item.icon {
+        Some(Icon::Bitmap { uri }) => {
+            content_control.SetContent(&build_icon_label_content(uri, None, &item.content)?)?;
+        }
+        Some(Icon::Svg { uri, width, height }) => {
+            content_control.SetContent(&build_icon_label_content(
+                uri,
+                Some((*width, *height)),
+                &item.content,
+            )?)?;
+        }
+        Some(icon) => {
+            content_control.SetContent(&string_as_textblock(&item.content)?)?;
+            nv_item.SetIcon(&build_icon_element(icon)?)?;
+        }
+        None => {
+            content_control.SetContent(&string_as_textblock(&item.content)?)?;
+        }
+    }
     let tag = item.tag.clone().unwrap_or_else(|| item.content.clone());
     let tag_inspectable = windows_reference::IReference::from(tag.as_str());
     nv_item
         .cast::<bindings::IFrameworkElement>()?
         .SetTag(&tag_inspectable)?;
-    if let Some(icon) = &item.icon {
-        let icon_elem = build_icon_element(icon)?;
-        nv_item.SetIcon(&icon_elem)?;
-    }
     if !item.children.is_empty() {
         let menu = nv_item
             .cast::<bindings::INavigationViewItem2>()?
@@ -116,6 +170,17 @@ fn nav_item_tag(item: &bindings::NavigationViewItem) -> Option<String> {
 }
 
 pub(super) fn select_nav_item_by_tag(nv: &bindings::NavigationView, tag: &str) -> Result<()> {
+    // Re-asserting `SelectedItem` on every re-render (even to the item that's
+    // already selected) collapses the selection indicator's slide animation,
+    // since WinUI's own click handling already set it and started animating
+    // by the time this runs. Only call `SetSelectedItem` on an actual change.
+    if let Ok(current) = nv.SelectedItem()
+        && let Ok(current_item) = current.cast::<bindings::NavigationViewItem>()
+        && nav_item_tag(&current_item).as_deref() == Some(tag)
+    {
+        return Ok(());
+    }
+
     let menu = nv.MenuItems()?;
 
     for obj in &menu {
