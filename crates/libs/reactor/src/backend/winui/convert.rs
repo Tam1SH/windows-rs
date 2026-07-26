@@ -36,40 +36,28 @@ pub(super) fn string_as_textblock(s: &str) -> Result<bindings::TextBlock> {
     Ok(tb)
 }
 
-fn size_icon_element(icon: &impl Interface, size: f64) -> Result<()> {
-    let element: bindings::IFrameworkElement = icon.cast()?;
-    element.SetWidth(size)?;
-    element.SetHeight(size)
-}
-
 /// Builds the WinUI `IconElement` for an [`Icon`], dispatching to the matching
-/// concrete type: `SymbolIcon`, `BitmapIcon`, or `FontIcon`.
+/// concrete type: `SymbolIcon`, `BitmapIcon`, `ImageIcon`, or `FontIcon`.
 pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
     match icon {
         Icon::Symbol(sym) => bindings::SymbolIcon::CreateInstanceWithSymbol(*sym)?.cast(),
-        // `BitmapIcon` can't render SVG (documented WinUI limitation), so SVG
-        // sources go through `ImageIcon` instead - it takes an arbitrary
-        // `ImageSource` (works with `SvgImageSource` as well as `BitmapImage`).
-        Icon::Bitmap { uri, size } if is_svg_uri(uri) => {
-            let image_icon = bindings::ImageIcon::new()?;
-            let svg = bindings::SvgImageSource::new()?;
-            svg.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;
-            image_icon.SetSource(&svg.cast::<bindings::ImageSource>()?)?;
-            if let Some(size) = size {
-                size_icon_element(&image_icon, *size)?;
-            }
-            image_icon.cast()
-        }
-        Icon::Bitmap { uri, size } => {
+        Icon::Bitmap { uri } => {
             let bitmap_icon = bindings::BitmapIcon::new()?;
             bitmap_icon.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;
             // Render the source image in full color rather than tinting it to
             // the foreground brush (the WinUI default for a BitmapIcon).
             bitmap_icon.SetShowAsMonochrome(false)?;
-            if let Some(size) = size {
-                size_icon_element(&bitmap_icon, *size)?;
-            }
             bitmap_icon.cast()
+        }
+        Icon::Svg { uri, width, height } => {
+            let image_icon = bindings::ImageIcon::new()?;
+            let svg = bindings::SvgImageSource::new()?;
+            svg.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;
+            image_icon.SetSource(&svg.cast::<bindings::ImageSource>()?)?;
+            let element: bindings::IFrameworkElement = image_icon.cast()?;
+            element.SetWidth(*width)?;
+            element.SetHeight(*height)?;
+            image_icon.cast()
         }
         Icon::Font { glyph, family } => {
             let font_icon = bindings::FontIcon::new()?;
