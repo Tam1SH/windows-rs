@@ -2886,10 +2886,22 @@ impl Backend for WinUIBackend {
                 .ok();
         }
 
+        // Widgets that track `on_pointer_moved` are drag-style (e.g. a resize
+        // handle): without capturing the pointer on press, `PointerMoved`
+        // stops firing the instant the cursor outruns the (usually thin)
+        // element during a fast drag.
+        let wants_capture = handlers.on_pointer_moved.is_some();
+
         if let Some(cb) = handlers.on_pointer_pressed.clone() {
             let element = ui.clone();
             tokens.pressed = ui
                 .PointerPressed(move |_sender, args| {
+                    if wants_capture
+                        && let Some(a) = args.as_ref()
+                        && let Ok(pointer) = a.Pointer()
+                    {
+                        diag::dropped(element.CapturePointer(&pointer));
+                    }
                     let info = pointer_event_info(&element, args);
                     cb.invoke(info);
                 })
@@ -2900,6 +2912,11 @@ impl Backend for WinUIBackend {
             let element = ui.clone();
             tokens.released = ui
                 .PointerReleased(move |_sender, args| {
+                    if let Some(a) = args.as_ref()
+                        && let Ok(pointer) = a.Pointer()
+                    {
+                        diag::dropped(element.ReleasePointerCapture(&pointer));
+                    }
                     let info = pointer_event_info(&element, args);
                     cb.invoke(info);
                 })
