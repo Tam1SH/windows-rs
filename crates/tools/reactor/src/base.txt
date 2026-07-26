@@ -55,6 +55,7 @@ Microsoft::UI::Xaml::Controls::ExpanderCollapsedEventArgs
 Microsoft::UI::Xaml::Controls::ExpanderExpandingEventArgs
 Microsoft::UI::Xaml::Controls::FlipView::CreateInstance
 Microsoft::UI::Xaml::Controls::FontIcon::CreateInstance
+Microsoft::UI::Xaml::Controls::ImageIcon::CreateInstance
 Microsoft::UI::Xaml::Controls::Flyout::CreateInstance
 Microsoft::UI::Xaml::Controls::Grid::{SetColumn, SetColumnSpan, SetRow, SetRowSpan}
 Microsoft::UI::Xaml::Controls::GridView::CreateInstance
@@ -65,6 +66,7 @@ Microsoft::UI::Xaml::Controls::IAutoSuggestBoxQuerySubmittedEventArgs::get_Query
 Microsoft::UI::Xaml::Controls::IAutoSuggestBoxSuggestionChosenEventArgs::get_SelectedItem
 Microsoft::UI::Xaml::Controls::IAutoSuggestBoxTextChangedEventArgs::get_Reason
 Microsoft::UI::Xaml::Controls::IBitmapIcon::{put_UriSource, put_ShowAsMonochrome}
+Microsoft::UI::Xaml::Controls::IImageIcon::put_Source
 Microsoft::UI::Xaml::Controls::IBorder::{put_Child, put_Padding, put_Background, put_CornerRadius, put_BorderBrush, put_BorderThickness}
 Microsoft::UI::Xaml::Controls::IBreadcrumbBar::{put_ItemsSource, ItemClicked}
 Microsoft::UI::Xaml::Controls::IBreadcrumbBarItemClickedEventArgs::get_Index
