@@ -269,6 +269,13 @@ impl<B: Backend + 'static> Reconciler<B> {
         self.debug_elements_diffed += 1;
 
         if !old.kind_matches(new) {
+            if matches!(old, Element::NavigationView(_)) || matches!(new, Element::NavigationView(_)) {
+                eprintln!(
+                    "[DEBUG] kind_matches FALSE, remounting: old={:?} new={:?}",
+                    std::mem::discriminant(old),
+                    std::mem::discriminant(new)
+                );
+            }
             self.unmount(id);
             return self.mount(new);
         }
