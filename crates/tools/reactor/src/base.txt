@@ -135,7 +135,9 @@ Microsoft::UI::Xaml::Controls::ITextBlock::{get_Text, put_FontSize, put_FontWeig
 Microsoft::UI::Xaml::Controls::ITextBox::{get_Text, put_Text, TextChanged}
 Microsoft::UI::Xaml::Controls::ITimePicker::SelectedTimeChanged
 Microsoft::UI::Xaml::Controls::ITimePickerSelectedValueChangedEventArgs::get_NewTime
-Microsoft::UI::Xaml::Controls::ITitleBar::{put_Content, put_RightHeader, BackRequested, PaneToggleRequested}
+Microsoft::UI::Xaml::Controls::ITitleBar::{put_Content, put_RightHeader, put_IconSource, BackRequested, PaneToggleRequested}
+Microsoft::UI::Xaml::Controls::ImageIconSource::CreateInstance
+Microsoft::UI::Xaml::Controls::IImageIconSource::put_ImageSource
 Microsoft::UI::Xaml::Controls::IToggleSwitch::{get_IsOn, Toggled}
 Microsoft::UI::Xaml::Controls::ITreeView::{get_RootNodes, ItemInvoked}
 Microsoft::UI::Xaml::Controls::ITreeViewItemInvokedEventArgs::get_InvokedItem
