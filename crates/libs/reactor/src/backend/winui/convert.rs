@@ -36,6 +36,20 @@ pub(super) fn string_as_textblock(s: &str) -> Result<bindings::TextBlock> {
     Ok(tb)
 }
 
+/// `BitmapIcon`/`ImageIcon` have no intrinsic size of their own (unlike
+/// `SymbolIcon`/`FontIcon`, sized by `FontSize`) - left unset, WinUI renders
+/// them at whatever tiny size the source image's own metadata implies (our
+/// materialized SVGs declare `width="1em" height="1em"`, which XAML has no
+/// font context to resolve). Pin both to the same 20x20 box the old Slint
+/// `NavItem` used for icons, so bitmap icons read the same size as `SymbolIcon`.
+const BITMAP_ICON_SIZE: f64 = 20.0;
+
+fn size_icon_element(icon: &impl Interface) -> Result<()> {
+    let element: bindings::IFrameworkElement = icon.cast()?;
+    element.SetWidth(BITMAP_ICON_SIZE)?;
+    element.SetHeight(BITMAP_ICON_SIZE)
+}
+
 /// Builds the WinUI `IconElement` for an [`Icon`], dispatching to the matching
 /// concrete type: `SymbolIcon`, `BitmapIcon`, or `FontIcon`.
 pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
@@ -49,6 +63,7 @@ pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
             let svg = bindings::SvgImageSource::new()?;
             svg.SetUriSource(&bindings::Uri::CreateUri(uri)?)?;
             image_icon.SetSource(&svg.cast::<bindings::ImageSource>()?)?;
+            size_icon_element(&image_icon)?;
             image_icon.cast()
         }
         Icon::Bitmap { uri } => {
@@ -57,6 +72,7 @@ pub(super) fn build_icon_element(icon: &Icon) -> Result<bindings::IconElement> {
             // Render the source image in full color rather than tinting it to
             // the foreground brush (the WinUI default for a BitmapIcon).
             bitmap_icon.SetShowAsMonochrome(false)?;
+            size_icon_element(&bitmap_icon)?;
             bitmap_icon.cast()
         }
         Icon::Font { glyph, family } => {
