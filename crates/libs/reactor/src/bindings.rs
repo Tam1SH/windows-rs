@@ -344,7 +344,7 @@ impl Application {
             windows_core::Type::from_abi(result__)
         })
     }
-    pub(crate) fn Current() -> windows_core::Result<Self> {
+    pub fn Current() -> windows_core::Result<Self> {
         Self::IApplicationStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).Current)(
@@ -4222,7 +4222,7 @@ impl windows_core::RuntimeType for IApplication {
         windows_core::imp::ConstBuffer::for_interface::<Self>();
 }
 impl IApplication {
-    pub(crate) fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
+    pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(self).Resources)(

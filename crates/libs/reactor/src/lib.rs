@@ -33,6 +33,7 @@ mod widgets;
 
 pub use app::*;
 pub use backend::*;
+pub use bindings::Application;
 pub use bindings::AutomationHeadingLevel;
 pub use bindings::AutomationLiveSetting;
 pub use bindings::Color;
