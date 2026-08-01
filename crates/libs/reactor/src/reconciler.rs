@@ -24,7 +24,7 @@ pub struct Reconciler<B: Backend> {
     pub children_mirror: FxHashMap<ControlId, Vec<ControlId>>,
     pub id_kinds: FxHashMap<ControlId, ControlKind>,
     pub context_stack: Rc<ContextStack>,
-    pub component_instances: FxHashMap<ControlId, ComponentInstance>,
+    pub component_instances: FxHashMap<ControlId, Vec<ComponentInstance>>,
     pub appeared_listener_count: usize,
     pub disappeared_listener_count: usize,
     pub force_component_rerender: bool,
@@ -107,7 +107,9 @@ impl<B: Backend + 'static> Reconciler<B> {
     pub fn is_component_state_dirty(&self, id: ControlId) -> bool {
         self.component_instances
             .get(&id)
-            .is_some_and(|inst| inst.render_cx.peek_state_dirty())
+            .into_iter()
+            .flatten()
+            .any(|inst| inst.render_cx.peek_state_dirty())
     }
 
     pub fn reset_stats(&mut self) {
@@ -126,7 +128,10 @@ impl<B: Backend + 'static> Reconciler<B> {
         let id = self.backend.create(kind);
 
         if let Some(stale) = self.component_instances.remove(&id) {
-            self.unregister_component_listeners(&stale);
+            for mut inst in stale {
+                self.unregister_component_listeners(&inst);
+                inst.render_cx.run_cleanups();
+            }
         }
         self.templated_lists.remove(&id);
         self.selection_callbacks.remove(&id);
@@ -138,26 +143,29 @@ impl<B: Backend + 'static> Reconciler<B> {
         id
     }
 
-    pub fn register_component_instance(
-        &mut self,
-        id: ControlId,
-        inst: ComponentInstance,
-    ) -> Option<ComponentInstance> {
+    pub fn register_component_instance(&mut self, id: ControlId, inst: ComponentInstance) {
         if inst.last_obj.has_on_appeared() {
             self.appeared_listener_count += 1;
         }
         if inst.last_obj.has_on_disappeared() {
             self.disappeared_listener_count += 1;
         }
-        let displaced = self.component_instances.insert(id, inst);
-        if let Some(prev) = &displaced {
-            self.unregister_component_listeners(prev);
-        }
-        displaced
+        // Push, never overwrite: several pass-through components can share
+        // this same id (see the field doc on `component_instances`), and each
+        // one legitimately owns a slot in the stack.
+        self.component_instances.entry(id).or_default().push(inst);
     }
 
+    /// Pops the most-recently-registered instance at `id`. Update visits a
+    /// pass-through chain outer-to-inner - the same order instances were
+    /// pushed in during mount - so popping from the end always returns the
+    /// instance belonging to the level currently being processed.
     pub fn take_component_instance(&mut self, id: ControlId) -> Option<ComponentInstance> {
-        let inst = self.component_instances.remove(&id)?;
+        let stack = self.component_instances.get_mut(&id)?;
+        let inst = stack.pop()?;
+        if stack.is_empty() {
+            self.component_instances.remove(&id);
+        }
         self.unregister_component_listeners(&inst);
         Some(inst)
     }
@@ -219,12 +227,35 @@ impl<B: Backend + 'static> Reconciler<B> {
         let dirty: Vec<ControlId> = self
             .component_instances
             .iter()
-            .filter(|(_, inst)| inst.render_cx.peek_state_dirty())
+            .filter(|(_, insts)| insts.iter().any(|inst| inst.render_cx.peek_state_dirty()))
             .map(|(id, _)| *id)
             .collect();
         if !dirty.is_empty() {
             self.force_component_rerender = true;
             self.forced_components.extend(dirty.iter().copied());
+
+            // Also force every ancestor on the path from the root down to
+            // each dirty component: `update_component`'s own `needs_update`
+            // gate only checks `forced_components.contains(&id)` for *that
+            // exact* component, so an unchanged intermediate Component (e.g.
+            // a pass-through layout with no state or props of its own)
+            // would otherwise decide it doesn't need updating and never
+            // recurse into a genuinely dirty descendant a few levels down.
+            let mut parent_of: FxHashMap<ControlId, ControlId> = FxHashMap::default();
+            for (&parent, children) in &self.children_mirror {
+                for &child in children {
+                    parent_of.insert(child, parent);
+                }
+            }
+            for &id in &dirty {
+                let mut current = id;
+                while let Some(&parent) = parent_of.get(&current) {
+                    if !self.forced_components.insert(parent) {
+                        break;
+                    }
+                    current = parent;
+                }
+            }
         }
         dirty
     }
@@ -316,7 +347,7 @@ impl<B: Backend + 'static> Reconciler<B> {
         let mut to_release = Vec::new();
         self.collect_subtree(id, &mut to_release);
         for node in to_release.into_iter().rev() {
-            if let Some(mut inst) = self.take_component_instance(node) {
+            while let Some(mut inst) = self.take_component_instance(node) {
                 inst.render_cx.run_cleanups();
             }
 
@@ -761,8 +792,10 @@ impl<B: Backend + 'static> Reconciler<B> {
         let mut result = Vec::new();
         let mut stack = vec![root_id];
         while let Some(id) = stack.pop() {
-            if let Some(inst) = self.component_instances.get(&id)
-                && inst.read_contexts.iter().any(|c| changed.contains(c))
+            if let Some(insts) = self.component_instances.get(&id)
+                && insts
+                    .iter()
+                    .any(|inst| inst.read_contexts.iter().any(|c| changed.contains(c)))
             {
                 result.push(id);
             }
