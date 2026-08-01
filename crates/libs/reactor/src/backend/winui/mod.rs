@@ -398,6 +398,8 @@ fn is_svg_uri(uri: &str) -> bool {
         .is_some_and(|path| path.to_ascii_lowercase().ends_with(".svg"))
 }
 
+/// Classify a `Handle` into its container shape. Returns `None` when the
+/// handle does not support children.
 fn classify_container(h: &Handle) -> Option<ContainerChildren<'_>> {
     match h {
         Handle::StackPanel(s) => Some(ContainerChildren::Panel(

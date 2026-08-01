@@ -10,7 +10,7 @@ use super::*;
 pub enum Icon {
     /// A built-in system glyph from the [`Symbol`] enum (WinUI `SymbolIcon`).
     Symbol(Symbol),
-    /// A raster image loaded from a URI - PNG, JPG, or other bitmap formats
+    /// A raster image loaded from a URI — PNG, JPG, or other bitmap formats
     /// (WinUI `BitmapIcon`).
     ///
     /// The URI may be an app package path (`ms-appx:///Assets/logo.png`) or an
