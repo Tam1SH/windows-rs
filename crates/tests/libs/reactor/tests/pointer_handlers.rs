@@ -156,6 +156,8 @@ fn recorded_handler_invokes_with_pointer_info() {
     let info = PointerEventInfo {
         x: 12.0,
         y: 34.0,
+        root_x: 12.0,
+        root_y: 34.0,
         is_left_button_pressed: true,
         is_right_button_pressed: false,
         is_middle_button_pressed: false,
