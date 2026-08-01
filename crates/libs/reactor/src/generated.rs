@@ -364,6 +364,18 @@ pub fn navigation_view_bindings(w: &NavigationView) -> PropBindings {
             .map(|cb| EventHandler::Unit(cb.clone())),
     ));
     out.push(Binding::Event(
+        Event::PaneClosed,
+        w.on_pane_closed
+            .as_ref()
+            .map(|cb| EventHandler::Unit(cb.clone())),
+    ));
+    out.push(Binding::Event(
+        Event::PaneOpened,
+        w.on_pane_opened
+            .as_ref()
+            .map(|cb| EventHandler::Unit(cb.clone())),
+    ));
+    out.push(Binding::Event(
         Event::QuerySubmitted,
         w.on_query_submitted
             .as_ref()

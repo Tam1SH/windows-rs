@@ -3419,6 +3419,16 @@ fn pointer_event_info(
         info.x = pos.x as f64;
         info.y = pos.y as f64;
     }
+    // `relativeto = None` asks for root/window-relative coordinates instead
+    // of element-relative - a frame that doesn't move when `element` itself
+    // is repositioned mid-drag (e.g. a resize handle following its target
+    // via `margin`), unlike `x`/`y` above.
+    if let Ok(root_point) = args.GetCurrentPoint(None::<&bindings::UIElement>)
+        && let Ok(root_pos) = root_point.Position()
+    {
+        info.root_x = root_pos.x as f64;
+        info.root_y = root_pos.y as f64;
+    }
     let Ok(props) = point.Properties() else {
         return info;
     };

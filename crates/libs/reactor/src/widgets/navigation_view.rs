@@ -50,6 +50,13 @@ pub struct NavigationView {
     pub pane_display_mode: NavigationViewPaneDisplayMode,
     pub is_back_enabled: bool,
     pub on_back_requested: Option<Callback<()>>,
+    /// Fires once the native pane finishes closing - the only reliable way
+    /// to learn `IsPaneOpen` changed from something other than the app's
+    /// own `pane_open(bool)` (e.g. a user click on the built-in toggle
+    /// button), since `IsPaneOpen` itself is a one-way (app -> native) prop.
+    pub on_pane_closed: Option<Callback<()>>,
+    /// See [`on_pane_closed`](Self::on_pane_closed) - the open-side counterpart.
+    pub on_pane_opened: Option<Callback<()>>,
     pub is_settings_visible: bool,
     pub pane_title: String,
     pub header: Option<String>,
@@ -77,6 +84,8 @@ impl Default for NavigationView {
             pane_display_mode: NavigationViewPaneDisplayMode::Auto,
             is_back_enabled: false,
             on_back_requested: None,
+            on_pane_closed: None,
+            on_pane_opened: None,
             is_settings_visible: true,
             pane_title: String::new(),
             header: None,
@@ -125,6 +134,14 @@ impl NavigationView {
     }
     pub fn on_back_requested(mut self, f: impl IntoUnitCallback) -> Self {
         self.on_back_requested = Some(f.into_unit_callback());
+        self
+    }
+    pub fn on_pane_closed(mut self, f: impl IntoUnitCallback) -> Self {
+        self.on_pane_closed = Some(f.into_unit_callback());
+        self
+    }
+    pub fn on_pane_opened(mut self, f: impl IntoUnitCallback) -> Self {
+        self.on_pane_opened = Some(f.into_unit_callback());
         self
     }
     pub fn settings_visible(mut self, v: bool) -> Self {

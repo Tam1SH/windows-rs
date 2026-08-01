@@ -121,6 +121,28 @@ pub fn dispatch(
                     .unwrap(),
             );
         }
+        (Event::PaneClosed, Handle::NavigationView(h)) => {
+            let handler = handler.clone();
+            revokers.push(
+                h.cast::<bindings::INavigationView2>()
+                    .unwrap()
+                    .PaneClosed(move |_sender, _args| {
+                        handler.invoke();
+                    })
+                    .unwrap(),
+            );
+        }
+        (Event::PaneOpened, Handle::NavigationView(h)) => {
+            let handler = handler.clone();
+            revokers.push(
+                h.cast::<bindings::INavigationView2>()
+                    .unwrap()
+                    .PaneOpened(move |_sender, _args| {
+                        handler.invoke();
+                    })
+                    .unwrap(),
+            );
+        }
         (Event::ValueChanged, Handle::NumberBox(h)) => {
             let handler = handler.clone();
             revokers.push(

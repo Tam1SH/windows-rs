@@ -298,6 +298,7 @@ pub enum Event {
     ItemClicked,
     ItemInvoked,
     PaneClosed,
+    PaneOpened,
     PaneToggleRequested,
     PasswordChanged,
     QuerySubmitted,

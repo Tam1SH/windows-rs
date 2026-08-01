@@ -628,6 +628,15 @@ impl PointerHandlers {
 pub struct PointerEventInfo {
     pub x: f64,
     pub y: f64,
+    /// Same position, but relative to the window's root instead of the
+    /// element - a stable frame for drag math. `x`/`y` are relative to the
+    /// *element*, which is wrong for e.g. a resize handle that repositions
+    /// itself (via margin) in response to the drag: its own coordinate
+    /// origin moves every frame, so even `x_now - x_start` isn't a real
+    /// delta. `root_x`/`root_y` don't move with the element, so
+    /// `root_x_now - root_x_start` is.
+    pub root_x: f64,
+    pub root_y: f64,
     pub is_left_button_pressed: bool,
     pub is_right_button_pressed: bool,
     pub is_middle_button_pressed: bool,
