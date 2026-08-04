@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
+
 use super::*;
 
 pub struct TemplatedListState {
@@ -208,11 +210,16 @@ impl<B: Backend + 'static> Reconciler<B> {
         }
 
         if !old.same_items_as(new) {
-            self.refresh_realized_rows(id, new);
+            self.refresh_realized_rows(id, old, new);
         }
     }
 
-    fn refresh_realized_rows(&mut self, id: ControlId, new: &TemplatedListElement) {
+    fn refresh_realized_rows(
+        &mut self,
+        id: ControlId,
+        old: &TemplatedListElement,
+        new: &TemplatedListElement,
+    ) {
         let realized_indices: Vec<usize> = {
             let state = self.templated_lists.get(&id).unwrap();
             state
@@ -223,6 +230,172 @@ impl<B: Backend + 'static> Reconciler<B> {
                 .collect()
         };
 
+        // Keyed reconciliation: when every item (old and new) carries a
+        // stable key, match continuing rows by key rather than by raw
+        // position, so a row that merely changed rank (e.g. a re-sort)
+        // keeps its realized content/native handle instead of being
+        // unmounted+remounted just because something else now occupies
+        // its old slot.
+        if old.fully_keyed() && new.fully_keyed() {
+            self.refresh_realized_rows_keyed(id, old, new, realized_indices);
+        } else {
+            self.refresh_realized_rows_positional(id, new, realized_indices);
+        }
+    }
+
+    fn refresh_realized_rows_keyed(
+        &mut self,
+        id: ControlId,
+        old: &TemplatedListElement,
+        new: &TemplatedListElement,
+        realized_indices: Vec<usize>,
+    ) {
+        // Pull every currently-realized row out of state, keyed by the
+        // logical key it held under the OLD element. After this, all those
+        // slots are `None` in `state.rows`; the loop below re-fills them
+        // (via move, fresh mount, or no-op) and whatever remains unclaimed
+        // in `old_by_key` afterwards is truly gone and gets unmounted.
+        let mut old_by_key: FxHashMap<String, (usize, RealizedRow)> = FxHashMap::default();
+        {
+            let state = self.templated_lists.get_mut(&id).unwrap();
+            for &row_idx in &realized_indices {
+                if let Some(row) = state.rows[row_idx].take() {
+                    let key = old
+                        .item_key(row_idx)
+                        .unwrap_or_else(|| format!("__pos_{row_idx}"));
+                    old_by_key.insert(key, (row_idx, row));
+                }
+            }
+        }
+
+        let new_count = new.item_count();
+
+        // A `UIElement` can only have one visual parent at a time in
+        // WinUI/XAML. When a continuing key moves to a different row_idx we
+        // must detach it from its OLD container before attaching it to its
+        // NEW container, otherwise the attach throws (E_INVALIDARG). Doing
+        // this inline per-item is not safe either: if two keys swap slots
+        // in the same pass (A: 3->7, B: 7->3), attaching A into slot 7
+        // before B has been detached from slot 7 would still fail. So we
+        // split the pass in two: first detach every moving row from its OLD
+        // slot (batch), then attach every row to its NEW slot (batch).
+        // Non-moving rows (old_row_idx == row_idx) are left alone entirely.
+        let mut detach_old_slots: Vec<usize> = Vec::new();
+        let mut pending_attach: Vec<(usize, Option<ControlId>)> = Vec::new();
+        let mut row_updates: Vec<(usize, RealizedRow)> = Vec::new();
+        let mut appeared: Vec<ControlId> = Vec::new();
+
+        for row_idx in &realized_indices {
+            let row_idx = *row_idx;
+            if row_idx >= new_count {
+                continue;
+            }
+
+            let key_new = new
+                .item_key(row_idx)
+                .unwrap_or_else(|| format!("__pos_{row_idx}"));
+            let new_el = new.build_item_view(row_idx);
+
+            if let Some((old_row_idx, old_row)) = old_by_key.remove(&key_new) {
+                // Continuing item, possibly at a different slot: reuse its
+                // realized content instead of unmounting/remounting.
+                if can_skip_update(&old_row.rendered, &new_el) {
+                    self.debug_elements_skipped += 1;
+                    if old_row_idx != row_idx {
+                        detach_old_slots.push(old_row_idx);
+                        pending_attach.push((row_idx, Some(old_row.content_id)));
+                    }
+                    row_updates.push((
+                        row_idx,
+                        RealizedRow {
+                            rendered: new_el,
+                            content_id: old_row.content_id,
+                        },
+                    ));
+                    continue;
+                }
+
+                match self.update(&old_row.rendered, &new_el, old_row.content_id) {
+                    Some(nid) => {
+                        if old_row_idx != row_idx || nid != old_row.content_id {
+                            if old_row_idx != row_idx {
+                                detach_old_slots.push(old_row_idx);
+                            }
+                            pending_attach.push((row_idx, Some(nid)));
+                        }
+                        row_updates.push((
+                            row_idx,
+                            RealizedRow {
+                                rendered: new_el,
+                                content_id: nid,
+                            },
+                        ));
+                    }
+                    None => {
+                        if old_row_idx != row_idx {
+                            detach_old_slots.push(old_row_idx);
+                        }
+                        pending_attach.push((row_idx, None));
+                    }
+                }
+                continue;
+            }
+
+            // Brand-new key at this position: no existing content to reuse.
+            // This does not go through the move/detach dance at all — it
+            // has no prior container to detach from.
+            let Some(content_id) = self.mount(&new_el) else {
+                pending_attach.push((row_idx, None));
+                continue;
+            };
+            pending_attach.push((row_idx, Some(content_id)));
+            row_updates.push((
+                row_idx,
+                RealizedRow {
+                    rendered: new_el,
+                    content_id,
+                },
+            ));
+            appeared.push(content_id);
+        }
+
+        // Pass 1: detach every moving row from its OLD slot first, across
+        // the whole batch. This must fully complete before any attach runs,
+        // so that a swap (A: 3->7, B: 7->3) never tries to attach into a
+        // slot that's still occupied by not-yet-detached content.
+        for old_row_idx in detach_old_slots {
+            self.backend.set_templated_row_content(id, old_row_idx, None);
+        }
+
+        // Pass 2: attach/clear every row at its NEW (current) slot now that
+        // all old parenting has been cleared.
+        for (row_idx, content) in pending_attach {
+            self.backend.set_templated_row_content(id, row_idx, content);
+        }
+
+        if let Some(state) = self.templated_lists.get_mut(&id) {
+            for (row_idx, row) in row_updates {
+                state.rows[row_idx] = Some(row);
+            }
+        }
+        for content_id in appeared {
+            self.dispatch_appeared(content_id);
+        }
+
+        // Keys still left over were realized before but have no home in the
+        // new item set within the realized window (removed entirely, or
+        // moved out of the currently-realized range) — free their content.
+        for (_, (_, row)) in old_by_key {
+            self.unmount(row.content_id);
+        }
+    }
+
+    fn refresh_realized_rows_positional(
+        &mut self,
+        id: ControlId,
+        new: &TemplatedListElement,
+        realized_indices: Vec<usize>,
+    ) {
         for row_idx in realized_indices {
             if row_idx >= new.item_count() {
                 continue;
