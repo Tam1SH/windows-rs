@@ -507,6 +507,8 @@ enum ContainerChildren<'a> {
     InspectableVector(windows_collections::IVector<windows_core::IInspectable>),
 }
 
+/// Classify a `Handle` into its container shape. Returns `None` when the
+/// handle does not support children.
 fn classify_container(h: &Handle) -> Option<ContainerChildren<'_>> {
     match h {
         Handle::StackPanel(s) => Some(ContainerChildren::Panel(
@@ -1553,6 +1555,15 @@ impl Backend for WinUIBackend {
                     for item in items {
                         let nv_item = build_nav_view_item(item)?;
                         menu.Append(&nv_item)?;
+                    }
+                    Ok(())
+                }
+                (Prop::FooterMenuItems, PropValue::NavMenuItems(items), Handle::NavigationView(nv)) => {
+                    let footer = nv.FooterMenuItems()?;
+                    footer.Clear()?;
+                    for item in items {
+                        let nv_item = build_nav_view_item(item)?;
+                        footer.Append(&nv_item)?;
                     }
                     Ok(())
                 }

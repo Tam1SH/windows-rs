@@ -74,7 +74,7 @@ fn mounting_stack_appends_children_in_order() {
 
     let ops = &r.backend.ops;
 
-    assert_eq!(ops.len(), 12, "ops: {ops:#?}");
+    assert_eq!(ops.len(), 13, "ops: {ops:#?}");
 
     let appends: Vec<_> = ops
         .iter()

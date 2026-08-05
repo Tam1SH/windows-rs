@@ -54,8 +54,8 @@ fn mount_text_with_optionals_emits_all_expected_props() {
         .iter()
         .filter(|op| matches!(op, Op::SetProp { .. }))
         .collect();
-    // FontSize, FontWeight, IsTextSelectionEnabled, Text, TextWrapping
-    assert_eq!(ops.len(), 5);
+    // FontSize, FontWeight, IsTextSelectionEnabled, Text, TextWrapping, TextTrimming
+    assert_eq!(ops.len(), 6);
     let mut props: Vec<Prop> = ops
         .iter()
         .map(|op| match op {
@@ -70,6 +70,7 @@ fn mount_text_with_optionals_emits_all_expected_props() {
         Prop::FontWeight,
         Prop::IsTextSelectionEnabled,
         Prop::TextWrapping,
+        Prop::TextTrimming,
     ];
     expected.sort_by_key(|p| format!("{p:?}"));
     assert_eq!(props, expected);

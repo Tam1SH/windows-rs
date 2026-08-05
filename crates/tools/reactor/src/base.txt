@@ -104,7 +104,7 @@ Microsoft::UI::Xaml::Controls::IMenuFlyout::get_Items
 Microsoft::UI::Xaml::Controls::IMenuFlyoutItem::{put_Text, get_Text, Click}
 Microsoft::UI::Xaml::Controls::IMenuFlyoutSubItem::{get_Items, put_Text}
 Microsoft::UI::Xaml::Controls::INavigationView2::{put_IsBackButtonVisible, BackRequested}
-Microsoft::UI::Xaml::Controls::INavigationView::{get_IsPaneOpen, get_DisplayMode, get_MenuItems, put_SelectedItem, put_AutoSuggestBox, get_AutoSuggestBox, put_PaneFooter, SelectionChanged}
+Microsoft::UI::Xaml::Controls::INavigationView::{get_IsPaneOpen, get_DisplayMode, get_MenuItems, get_FooterMenuItems, get_SelectedItem, put_SelectedItem, put_AutoSuggestBox, get_AutoSuggestBox, put_PaneFooter, SelectionChanged}
 Microsoft::UI::Xaml::Controls::INavigationViewStatics::{get_IsPaneOpenProperty, get_DisplayModeProperty}
 Microsoft::UI::Xaml::Controls::INavigationViewItem2::get_MenuItems
 Microsoft::UI::Xaml::Controls::INavigationViewItem::put_Icon

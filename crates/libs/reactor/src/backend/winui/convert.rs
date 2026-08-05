@@ -169,9 +169,7 @@ fn nav_item_tag(item: &bindings::NavigationViewItem) -> Option<String> {
 }
 
 pub(super) fn select_nav_item_by_tag(nv: &bindings::NavigationView, tag: &str) -> Result<()> {
-    let menu = nv.MenuItems()?;
-
-    for obj in &menu {
+    for obj in nv.MenuItems()?.into_iter().chain(nv.FooterMenuItems()?) {
         let Ok(item) = obj.cast::<bindings::NavigationViewItem>() else {
             continue;
         };

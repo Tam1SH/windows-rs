@@ -24,6 +24,23 @@ pub struct DrawContext<'a> {
 }
 
 impl<'a> DrawContext<'a> {
+    /// Builds a context from a borrowed `DrawingSession` (e.g. from
+    /// `CanvasCompositionExt::draw`).
+    pub fn from_session(
+        session: DrawingSession<'a>,
+        device: &'a GpuDevice,
+        width: f32,
+        height: f32,
+    ) -> Self {
+        Self {
+            session,
+            device,
+            width,
+            height,
+            changed: false,
+        }
+    }
+
     /// Returns the GPU device backing this context.
     pub fn device(&self) -> &GpuDevice {
         self.device

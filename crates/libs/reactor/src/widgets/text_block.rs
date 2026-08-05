@@ -8,6 +8,7 @@ pub struct TextBlock {
     pub font_size: Option<f64>,
     pub font_weight: Option<u16>,
     pub text_wrapping: TextWrapping,
+    pub text_trimming: TextTrimming,
     pub is_text_selection_enabled: bool,
 }
 impl TextBlock {
@@ -56,6 +57,16 @@ impl TextBlock {
 
     pub fn wrap(mut self) -> Self {
         self.text_wrapping = TextWrapping::Wrap;
+        self
+    }
+
+    /// Clips overflowing text to a single line with a trailing "…" instead
+    /// of wrapping or spilling past the element's bounds. The common case
+    /// for a table cell holding free-form text (a description, a path) that
+    /// must not grow the row's height.
+    pub fn single_line_ellipsis(mut self) -> Self {
+        self.text_wrapping = TextWrapping::NoWrap;
+        self.text_trimming = TextTrimming::CharacterEllipsis;
         self
     }
 

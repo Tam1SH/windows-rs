@@ -356,7 +356,7 @@ pub fn menu_bar_bindings(w: &MenuBar) -> PropBindings {
     )]
 }
 pub fn navigation_view_bindings(w: &NavigationView) -> PropBindings {
-    let mut out = Vec::with_capacity(13usize);
+    let mut out = Vec::with_capacity(11usize);
     out.push(Binding::Event(
         Event::BackRequested,
         w.on_back_requested
@@ -788,6 +788,7 @@ pub fn text_block_bindings(w: &TextBlock) -> PropBindings {
         ),
         Binding::Prop(Prop::Text, PropValue::Str(w.text.clone())),
         Binding::Prop(Prop::TextWrapping, PropValue::I32(w.text_wrapping.0)),
+        Binding::Prop(Prop::TextTrimming, PropValue::I32(w.text_trimming.0)),
     ]
 }
 pub fn text_box_bindings(w: &TextBox) -> PropBindings {
