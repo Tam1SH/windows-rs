@@ -196,6 +196,7 @@ pub enum Prop {
     Margin,
     MaxColumns,
     MaxHeight,
+    MaxLines,
     Maximum,
     MaxRating,
     MaxWidth,

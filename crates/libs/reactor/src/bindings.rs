@@ -8279,6 +8279,16 @@ impl IFrameworkElement {
             .ok()
         }
     }
+    pub(crate) fn MaxWidth(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).MaxWidth)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub(crate) fn SetMaxWidth(&self, value: f64) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetMaxWidth)(
@@ -8295,6 +8305,16 @@ impl IFrameworkElement {
                 value,
             )
             .ok()
+        }
+    }
+    pub(crate) fn MaxHeight(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).MaxHeight)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub(crate) fn SetMaxHeight(&self, value: f64) -> windows_core::Result<()> {
@@ -8493,13 +8513,15 @@ pub struct IFrameworkElement_Vtbl {
     MinWidth: usize,
     pub SetMinWidth:
         unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
-    MaxWidth: usize,
+    pub MaxWidth:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
     pub SetMaxWidth:
         unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     MinHeight: usize,
     pub SetMinHeight:
         unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
-    MaxHeight: usize,
+    pub MaxHeight:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
     pub SetMaxHeight:
         unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     HorizontalAlignment: usize,
@@ -12762,15 +12784,6 @@ impl IRichTextBlock {
             .ok()
         }
     }
-    pub(crate) fn SetTextTrimming(&self, value: TextTrimming) -> windows_core::Result<()> {
-        unsafe {
-            (windows_core::Interface::vtable(self).SetTextTrimming)(
-                windows_core::Interface::as_raw(self),
-                value,
-            )
-            .ok()
-        }
-    }
     pub(crate) fn Blocks(&self) -> windows_core::Result<BlockCollection> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -12826,8 +12839,7 @@ pub struct IRichTextBlock_Vtbl {
     pub SetTextWrapping:
         unsafe extern "system" fn(*mut core::ffi::c_void, TextWrapping) -> windows_core::HRESULT,
     TextTrimming: usize,
-    pub SetTextTrimming:
-        unsafe extern "system" fn(*mut core::ffi::c_void, TextTrimming) -> windows_core::HRESULT,
+    SetTextTrimming: usize,
     TextAlignment: usize,
     SetTextAlignment: usize,
     pub Blocks: unsafe extern "system" fn(
@@ -15070,6 +15082,15 @@ impl ITextBlock {
             .ok()
         }
     }
+    pub(crate) fn SetMaxLines(&self, value: i32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMaxLines)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
 }
 #[repr(C)]
 pub struct ITextBlock_Vtbl {
@@ -15123,6 +15144,17 @@ pub struct ITextBlock_Vtbl {
     IsTextSelectionEnabled: usize,
     pub SetIsTextSelectionEnabled:
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+    SelectedText: usize,
+    ContentStart: usize,
+    ContentEnd: usize,
+    SelectionStart: usize,
+    SelectionEnd: usize,
+    BaselineOffset: usize,
+    SelectionHighlightColor: usize,
+    SetSelectionHighlightColor: usize,
+    MaxLines: usize,
+    pub SetMaxLines:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_interface!(
     ITextBox,
@@ -23269,21 +23301,6 @@ impl core::ops::Not for TextSetOptions {
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct TextWrapping(pub i32);
-impl TextWrapping {
-    pub const NoWrap: Self = Self(1);
-    pub const Wrap: Self = Self(2);
-    pub const WrapWholeWords: Self = Self(3);
-}
-impl windows_core::TypeKind for TextWrapping {
-    type TypeKind = windows_core::CopyType;
-}
-impl windows_core::RuntimeType for TextWrapping {
-    const SIGNATURE: windows_core::imp::ConstBuffer =
-        windows_core::imp::ConstBuffer::from_slice(b"enum(Microsoft.UI.Xaml.TextWrapping;i4)");
-}
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct TextTrimming(pub i32);
 impl TextTrimming {
     pub const None: Self = Self(0);
@@ -23297,6 +23314,21 @@ impl windows_core::TypeKind for TextTrimming {
 impl windows_core::RuntimeType for TextTrimming {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::from_slice(b"enum(Microsoft.UI.Xaml.TextTrimming;i4)");
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TextWrapping(pub i32);
+impl TextWrapping {
+    pub const NoWrap: Self = Self(1);
+    pub const Wrap: Self = Self(2);
+    pub const WrapWholeWords: Self = Self(3);
+}
+impl windows_core::TypeKind for TextWrapping {
+    type TypeKind = windows_core::CopyType;
+}
+impl windows_core::RuntimeType for TextWrapping {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"enum(Microsoft.UI.Xaml.TextWrapping;i4)");
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

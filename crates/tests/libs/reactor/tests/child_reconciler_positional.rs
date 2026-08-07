@@ -122,14 +122,13 @@ fn appending_one_child_creates_and_appends() {
     );
 
     let ops = &r.backend.ops;
-    assert_eq!(ops.len(), 6, "ops: {ops:?}");
+    assert_eq!(ops.len(), 5, "ops: {ops:?}");
     assert!(matches!(ops[0], Op::Create { .. }));
-    // SetProp for IsTextSelectionEnabled, Text, TextWrapping, TextTrimming
+    // SetProp for IsTextSelectionEnabled, Text, TextWrapping
     assert!(matches!(ops[1], Op::SetProp { .. }));
     assert!(matches!(ops[2], Op::SetProp { .. }));
     assert!(matches!(ops[3], Op::SetProp { .. }));
-    assert!(matches!(ops[4], Op::SetProp { .. }));
-    match &ops[5] {
+    match &ops[4] {
         Op::AppendChild { parent, .. } => assert_eq!(*parent, id),
         other => panic!("unexpected {other:?}"),
     }

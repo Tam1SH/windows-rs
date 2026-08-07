@@ -788,7 +788,6 @@ pub fn text_block_bindings(w: &TextBlock) -> PropBindings {
         ),
         Binding::Prop(Prop::Text, PropValue::Str(w.text.clone())),
         Binding::Prop(Prop::TextWrapping, PropValue::I32(w.text_wrapping.0)),
-        Binding::Prop(Prop::TextTrimming, PropValue::I32(w.text_trimming.0)),
     ]
 }
 pub fn text_box_bindings(w: &TextBox) -> PropBindings {

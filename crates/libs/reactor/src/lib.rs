@@ -33,7 +33,6 @@ mod widgets;
 
 pub use app::*;
 pub use backend::*;
-pub use bindings::Application;
 pub use bindings::AutomationHeadingLevel;
 pub use bindings::AutomationLiveSetting;
 pub use bindings::Color;
@@ -51,7 +50,8 @@ pub use bindings::ScrollingScrollBarVisibility;
 pub use bindings::Stretch;
 pub use bindings::Symbol;
 pub use bindings::TeachingTipPlacementMode;
-pub use bindings::{TextTrimming, TextWrapping};
+pub use bindings::TextTrimming;
+pub use bindings::TextWrapping;
 pub use bindings::Thickness;
 pub use bindings::TreeViewSelectionMode;
 pub use bindings::VerticalAlignment;

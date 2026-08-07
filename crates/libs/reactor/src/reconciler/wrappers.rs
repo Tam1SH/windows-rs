@@ -42,14 +42,9 @@ impl<B: Backend + 'static> Reconciler<B> {
         }
 
         let forced_by_context = self.forced_components.contains(&id);
-        // The instance for *this* invocation is always the top of the stack:
-        // update visits a pass-through chain outer-to-inner, the same order
-        // `register_component_instance` pushed them in, and nothing has been
-        // popped yet at this point.
         let state_dirty = self
             .component_instances
             .get(&id)
-            .and_then(|insts| insts.last())
             .is_some_and(|inst| inst.render_cx.take_state_dirty());
         let needs_update = if forced_by_context || state_dirty {
             true
@@ -60,7 +55,7 @@ impl<B: Backend + 'static> Reconciler<B> {
         };
 
         if !needs_update {
-            if let Some(inst) = self.component_instances.get_mut(&id).and_then(|v| v.last_mut()) {
+            if let Some(inst) = self.component_instances.get_mut(&id) {
                 inst.last_obj = Rc::clone(&new.obj);
             }
             return Some(id);
