@@ -1,6 +1,12 @@
 [package]
 name = "windows-reactor"
-version = "0.100.0"
+# Fork-only: upstream is at 0.100.0, but crates.io only holds a reserved 0.0.0
+# placeholder for this name. Crates that depend on this fork by git *and*
+# publish to crates.io (guicons) need one requirement string that satisfies
+# both the git source and the registry, which 0.100.0 cannot - the registry has
+# no such version. Keeping the fork at 0.0.0 restores that. Expect this line to
+# conflict on every upstream merge; keep 0.0.0.
+version = "0.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
