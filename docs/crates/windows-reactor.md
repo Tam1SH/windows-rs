@@ -48,16 +48,9 @@ final window closes. The callback must finish synchronously. Use it for cleanup 
 instrumentation that cannot run after `App::render`, since the normal final-window path terminates
 the process.
 
-Reactor catches panics at the FFI boundaries it owns (render and event callbacks, and
-`ErrorBoundary`) and converts them to errors, so they never unwind across the WinUI ABI. It does not
-install a global panic hook. For panics that escape those boundaries, add `panic = "abort"` to your
-release profile. The process then terminates cleanly instead of unwinding into WinUI's C++ frames,
-which is undefined behavior:
-
-```toml
-[profile.release]
-panic = "abort"
-```
+Panics are programming errors, not recoverable application control flow. Reactor reports a panic
+at its outer WinUI callback boundary and aborts rather than continuing with partially mutated
+state.
 
 Set `RUST_BACKTRACE=1` when you want a backtrace.
 
@@ -82,6 +75,15 @@ Hooks are methods on `RenderCx`. They give a render function persistent state wi
   windows](#multiple-windows)).
 
 Render functions receive `&mut RenderCx` and return `Element`.
+
+Effects are post-commit work. Component renders queue changed effects, and the reconciler flushes
+them only after the complete native tree and host root state commit. Nested component effects run
+child-first, followed by the root render context's effects. A dependency change commits the native
+update first, then runs the previous cleanup and the new effect setup.
+
+An effect from a render or native update that fails before commit never runs and therefore has no
+cleanup to invoke. A post-commit effect panic is fatal even though the native tree has already
+committed.
 
 Components may return another component directly without adding a native control. The
 `pass_through_component` sample combines this with a memoized wrapper and stateful child:
@@ -127,11 +129,15 @@ catalog](https://github.com/microsoft/windows-rs/tree/master/crates/libs/reactor
 changing, or removing that key updates the existing native `TabViewItem`; removing it also clears
 the WinUI `Tag` instead of retaining stale callback identity. See the `tab_view_item_key` sample.
 
-Layout and appearance modifiers are available on any `Element` through the `ElementExt` trait:
-`.margin(..)`, `.padding(..)`, `.width(..)`, `.height(..)`, `.horizontal_alignment(..)`,
-`.vertical_alignment(..)` (with `HorizontalAlignment` and `VerticalAlignment`), `.background(..)`,
-`.foreground(..)`, `.opacity(..)`, and transition helpers such as `.with_opacity_transition(..)`.
-Spacing values use `Thickness` (with `Thickness::uniform(..)`).
+Framework layout modifiers are available on concrete widget builders through `LayoutExt`:
+`.margin(..)`, `.width(..)`, `.height(..)`, minimum/maximum dimensions, and horizontal/vertical
+alignment. Pointer, keyboard, capture, and drag/drop modifiers are available through `InputExt`.
+UI Automation properties use `AccessibilityExt`, tooltips use `TooltipExt`, and opacity and
+composition animations use `VisualExt`. Styling uses `PaddingExt`, `BackgroundExt`, and
+`TextStyleExt`, implemented only for widgets whose WinUI type supports the property. Grid, Canvas,
+and RelativePanel child placement use `GridChildExt`, `CanvasChildExt`, and
+`RelativePanelChildExt`. Apply modifiers before converting the builder into `Element`. Spacing
+values use `Thickness` (with `Thickness::uniform(..)`).
 
 `transition(enter, exit)` runs lifecycle animations when an element enters or leaves the WinUI
 visual tree. The logical Reactor element is removed synchronously; WinUI Composition retains its
@@ -156,7 +162,7 @@ both target the initial property animation. The exit transition remains register
 ## Handling events
 
 Event handlers take closures. `button(..).on_click(move || ...)` is the most common. Pointer and
-keyboard handlers live on `ElementExt`: `.on_tapped(..)`, `.on_pointer_pressed(..)`,
+keyboard handlers live on `InputExt`: `.on_tapped(..)`, `.on_pointer_pressed(..)`,
 `.on_pointer_released(..)`, `.on_pointer_moved(..)`, `.on_pointer_entered(..)`,
 `.on_pointer_exited(..)`, `.keyboard_accelerator(..)`. You can pass a `SetState` or `Dispatch`
 directly wherever a handler is expected (through `IntoCallback`).
@@ -371,20 +377,15 @@ These bite anyone editing the backend by hand. The generated code already follow
 
 ### Padding, background, and foreground dispatch
 
-`Padding` has no single owning interface. `Control`, `Border`, `StackPanel`, `TextBlock`, and
-`RichTextBlock` each declare their own. `set_padding` (`backend/winui/mod.rs`) dispatches on the
-`Handle` variant: it calls the setter directly on `Border`, `StackPanel`, `TextBlock`, and
-`RichTextBlock` through their default interface, and falls back to a single `IControl` cast for
-everything else. Containers that lack a `Padding` property (for example a bare `Panel` or `Grid`)
-fall through to `diag::unhandled_modifier`, which warns in debug builds. Use `.margin(...)` there
-instead.
+`Padding` has no single owning interface. `set_padding` (`backend/winui/mod.rs`) calls the default
+interface directly for `Border`, `StackPanel`, `TextBlock`, and `RichTextBlock`; uses `IGrid` for
+`Grid` and `SwapChainPanel`; and uses `IControl` for control descendants. `PaddingExt` is generated
+only for those categories.
 
-`Background` and `Foreground` follow the same pattern and are exposed as the `ElementExt` modifiers
-`.background(...)` and `.foreground(...)`. `Border` handles them through its default interface;
-every other handle falls back to a single `IControl` cast (`set_background` and `set_foreground`).
-`BorderBrush` and `BorderThickness` use the same `IControl` fallback (`set_border_brush` and
-`set_border_thickness`) but are not `ElementExt` modifiers. They are opt-in per-widget builders,
-currently exposed by `Border` and `TextBox`.
+`BackgroundExt` is generated for `Border`, panel descendants, and control descendants.
+`TextStyleExt` provides foreground and font modifiers for text blocks and control descendants.
+The backend uses the matching default interfaces, `IPanel`, and `IControl`. `BorderBrush` and
+`BorderThickness` remain opt-in per-widget builders, currently exposed by `Border` and `TextBox`.
 
 ### Threading
 
@@ -400,27 +401,18 @@ categories exist:
 
 ### Error model
 
-Reactor sits between the developer's Rust closures and WinUI's COM and `extern "system"` delegates.
-It handles failures by where they happen:
+The current panic contract is:
 
-- Synchronous, pre-loop setup (`bootstrap`, icon path validation) returns a `Result` from `run` or
-  `bootstrap`. This is the only place a `Result` reaches the caller, so validate configuration up
-  front.
-- Failures inside UI-thread callbacks (render, event handlers, timers, `on_rendering`) go to one
-  reactor-owned fault boundary, not a `Result`. Reactor catches panics at the entry points it owns
-  (`Callback::invoke`, the `DispatcherTimer` tick, `on_rendering`, and the render pass) and delivers
-  them to a developer-supplied `App::on_fault(|fault| ...)` hook (default: log-and-continue). The
-  catch is context-aware: a callback that panics during a render pass is left to propagate so
-  `error_boundary` can recover the subtree first. Only panics outside render, or escaping every
-  boundary, reach `on_fault`. This lives in `fault.rs`.
-- Best-effort backend property application uses one helper: `diag::warn` (with `diag::dropped`,
-  which reports the dropped `Result`'s call site through `#[track_caller]`). It warns in debug and
-  is a no-op in release.
-- `panic!` is only for programmer errors and invariant violations (rules of hooks, type mismatch,
-  `EventHandler` variant mismatch) in `engine.rs` and `backend/mod.rs`.
+- programmer panics are reported at the outer FFI boundary and abort the process;
+- Reactor does not continue with partially mutated WinUI state after a panic;
+- recoverable application failures are represented explicitly as component state or `Result`;
+- Reactor has no panic-driven subtree error boundary.
 
-The fault boundary relies on `panic = "unwind"` (the Cargo default). Under a `panic = "abort"`
-profile the whole model is bypassed and every panic aborts.
+Application setup failures already use `Result`. The arena reconciler must also return WinUI and
+backend failures as `Result`, invalidate the complete host, and permit one cold-mount attempt. The
+old reconciler still uses internal unwinding to preserve teardown reachability after its backend
+panics. The architecture checklist deletes that machinery with the old ownership model rather
+than adding another recovery path.
 
 ### Performance notes
 
@@ -461,11 +453,15 @@ selftest fixtures instead:
 Fixtures that need real OS input or composition frames record a TAP `# SKIP` (never a failure) when
 the host cannot deliver them, so they do not flake CI.
 
-The `RecordingBackend` harness lives in the `test_reactor` crate, not in `windows-reactor`, so it
-adds no weight to normal builds. Do not put `#[cfg(test)]` modules inside the published library
-crates. Put the test in the matching `test_*` crate. If it needs an internal item, expose that item
-behind the existing `test` feature that the test crates enable and published builds leave off.
+The recording backend and most reconciler model tests currently live in `test_reactor` and use the
+feature-gated white-box API. This is transitional. Keep public behavior tests in `test_reactor`,
+move private arena and failure-model tests into `windows-reactor` unit modules, and remove the
+`test` feature as the public boundary is tightened.
 
+Fault injection remains useful for backend `Result` handling and whole-host invalidation. Tests
+that exist only to prove panic rollback or subtree recovery should be deleted with those features.
+Retain tests for successful ownership, exact-once cleanup, native identity, failed root teardown,
+and the cold-mount contract introduced by the replacement host.
 Two crates measure reconciler performance. `test_reactor_bench` is a headless micro-suite (run with
 `cargo run -p test_reactor_bench --release`) that brackets only the reconcile body against
 `RecordingBackend` and reports ns/op plus bytes/op and allocs/op - the right instrument for
@@ -473,6 +469,15 @@ Rust-side reconciler cost (structural skip, keyed diff, allocation). `test_react
 WinUI stress app (a 70x70 stock grid) whose `--churn` flag additionally forces native control
 create/destroy. Its [`readme`](../../crates/tests/libs/reactor_perf/readme.md) describes the matched
 Microsoft.UI.Reactor comparison.
+
+`reconciler_model.rs` runs deterministic generated update sequences against an independent model.
+It checks keyed order, native control counts, typed-reference lifetime, and exact component cleanup
+counts after every transition. CI also enforces branch and line coverage floors for the hand-written
+reconciler files. The coverage gate excludes generated bindings and live WinUI backend code.
+
+For pull requests, `reactor_bench/compare.ps1` builds the merge base and branch in separate
+worktrees on the same runner. It rejects allocation-count increases, byte growth above 10%, and
+Rust-side timing regressions above 25% in the stable benchmark set.
 
 ### Reactor and canvas naming
 
@@ -482,7 +487,7 @@ domain-prefixed alternative.
 
 ### Resource ownership and typed values
 
-`ElementExt::resources` accepts an iterator when every entry has the same Rust value type.
+`ResourceExt::resources` accepts an iterator when every entry has the same Rust value type.
 `resource_overrides` uses a consuming builder when one resource dictionary contains different
 WinUI value types:
 
@@ -505,3 +510,480 @@ resources such as `ButtonBackground` expect brushes. Use strings only for resour
 expect strings. `ThemeRef` is not accepted here: looking up a theme key and storing its current
 value would lose WinUI's element-aware `{ThemeResource}` resolution. Theme-aware control
 properties continue to use the existing theme-binding APIs.
+
+## Reconciler architecture
+
+### Course correction
+
+The current reconciler is harder to stabilize than the supported application model requires. It
+keeps four overlapping representations synchronized during partial mutation:
+
+1. the previous `Element` tree;
+2. logical component and provider records;
+3. the `MountedTree` native ownership mirror;
+4. WinUI controls and the `WinUIBackend` side tables.
+
+Panic rollback, selective dirty-path rendering, templated realization, and transparent logical
+wrappers all cross these representations. A failure can occur after any WinUI mutation, which
+turns ordinary reconciliation into a transaction over an API that provides no transaction. The
+recent stabilization work made these states explicit and testable, but also demonstrated that
+preserving this model requires too much recovery code.
+
+The next phase replaces the model rather than adding more rollback or ownership machinery. Feature
+work remains frozen until the replacement core meets the exit criteria below.
+
+### Core decisions
+
+| Area | Decision |
+| --- | --- |
+| Panics | Programmer panics are fatal. Reactor reports them at its outer FFI boundary and aborts. |
+| Recoverable failures | WinUI and backend failures use `Result`, not panic recovery. |
+| Failed mutation | Discard the host and attempt one cold mount after a backend failure. |
+| Successful updates | Retain native controls so WinUI-owned state survives. |
+| Error boundaries | Panic-driven subtree error boundaries are not part of the core. |
+| Rendering | Initially rerender the complete logical tree on state or context changes. |
+| Memoization | Add selective rendering only after the simple model is correct and measured. |
+| Virtualization | Defer templated realization until ordinary ownership is complete. |
+| Backend | Keep the backend private; it is an implementation and test boundary, not app API. |
+| Testing access | Remove the `test` feature and keep white-box tests inside the crate. |
+
+Application failures that should render alternate UI must be represented explicitly as component
+state or `Result` values. Panics remain invariant violations and programming errors. Reactor must
+not continue after one while holding partially mutated WinUI state.
+
+A cold mount is a failure-recovery mechanism, not the normal render strategy. Rebuilding every
+native control on every render would lose focus, caret position, scroll offsets, WebView state,
+animations, and other WinUI-owned state.
+
+### Target mounted model
+
+The replacement core uses one retained arena. Every logical and native node has one `NodeId`, one
+parent, and one owner:
+
+```rust,ignore
+struct MountedNode<H> {
+    parent: Option<NodeId>,
+    element: Element,
+    kind: MountedNodeKind<H>,
+}
+
+enum MountedNodeKind<H> {
+    Native(NativeNode<H>),
+    Component(ComponentNode),
+    Provider(ProviderNode),
+}
+
+struct NativeNode<H> {
+    handle: H,
+    children: Vec<NodeId>,
+    subscriptions: Subscriptions,
+    slots: NativeSlots,
+}
+```
+
+The exact types may change during implementation, but the ownership rules may not:
+
+- the arena is the retained model and mounted ownership tree;
+- a component owns its render context and one mounted child;
+- a provider owns one child and its scoped values;
+- a native node owns its backend handle, children, secondary slots, callbacks, and revokers;
+- the backend does not maintain a second control-identity graph;
+- native handles are passed directly rather than resolved through a public `ControlId` registry;
+- headers, panes, and other secondary content are explicit node slots;
+- dropping a native node revokes its subscriptions before releasing its handle.
+
+One private backend trait may remain so the arena can run against WinUI and a recording backend.
+Its associated handle is owned by the mounted node. The WinUI implementation should not need a
+`controls: HashMap<ControlId, Handle>` lookup table.
+
+Stable event trampolines hold replaceable callback cells. Updating an element replaces the current
+callback in the cell rather than detaching and reattaching the native event. Event revokers live
+with the native node and are released through normal ownership.
+
+### Public boundary
+
+The supported application API should contain only:
+
+- application and window hosting;
+- `Component` and `RenderCx`;
+- hooks;
+- elements, widget builders, and modifiers;
+- callbacks and typed element references;
+- explicit graphics integration points.
+
+`Backend`, `Reconciler`, `ControlId`, `WinUIBackend`, internal dispatchers, mounted nodes, and
+mutable `RenderHost` access are implementation details. Repository samples do not depend on these
+low-level interfaces, so the pre-release crate should remove them rather than preserve accidental
+compatibility.
+
+The existing typed element, fragment, and typed-reference contracts below remain useful. They
+constrain application code without requiring the current reconciler representation.
+
+### Test structure
+
+Follow the useful part of the C# Reactor strategy - separate tests by the boundary they prove - but
+do not copy its feature-heavy reconciler architecture:
+
+| Tier | Location | Responsibility |
+| --- | --- | --- |
+| Private unit | `windows-reactor` | Arena, child diff, hooks, callbacks, and teardown |
+| Public headless | `test_reactor` | Supported application API and render behavior only |
+| WinUI selftest | `test_reactor_selftest` | Native identity, focus, layout, and shutdown |
+
+White-box tests must not require public production methods. Move them into crate unit modules and
+remove the `test` Cargo feature. Keep characterization tests from the stabilization work when they
+express behavior retained by the new contract; delete tests whose only purpose is proving removed
+panic-recovery machinery.
+
+### Typed element API
+
+Native modifiers use sealed capability traits so calls that cannot affect a native element do not
+compile. Resource dictionaries use `ResourceExt`, framework layout uses `LayoutExt`, and pointer,
+keyboard, capture, and drag/drop modifiers use `InputExt`. UI Automation properties use
+`AccessibilityExt`, and tooltips use `TooltipExt`. These traits, `VisualExt`, and the attached
+layout traits `GridChildExt`, `CanvasChildExt`, and `RelativePanelChildExt` are implemented by
+concrete native widget builders but not by erased `Element` or logical wrappers:
+
+```rust,compile_fail
+# use windows_reactor::*;
+let element: Element = button("Delete").into();
+element.resources([("ButtonBackground", "Red")]);
+```
+
+The same boundary applies to layout:
+
+```rust,compile_fail
+# use windows_reactor::*;
+let element: Element = button("Save").into();
+element.width(100.0);
+```
+
+Input modifiers have the same boundary:
+
+```rust,compile_fail
+# use windows_reactor::*;
+let element: Element = button("Save").into();
+element.on_tapped(|| {});
+```
+
+Accessibility and tooltip modifiers also require a concrete widget:
+
+```rust,compile_fail
+# use windows_reactor::*;
+let element: Element = button("Save").into();
+element.automation_name("Save document");
+```
+
+Attached layout also requires a concrete native child:
+
+```rust,compile_fail
+# use windows_reactor::*;
+let element: Element = text_block("Cell").into();
+element.grid_row(1);
+```
+
+Opacity and animations have the same native-element boundary:
+
+```rust,compile_fail
+# use windows_reactor::*;
+let element: Element = text_block("Faded").into();
+element.opacity(0.5);
+```
+
+Styling is also limited to native types that expose each property:
+
+```rust,compile_fail
+# use windows_reactor::*;
+Image::new("asset.png").padding(8.0);
+```
+
+```rust,compile_fail
+# use windows_reactor::*;
+border(text_block("Panel")).font_size(16.0);
+```
+
+Apply capabilities before erasure:
+
+```rust
+# use windows_reactor::*;
+let element: Element = button("Delete")
+    .resources([("ButtonBackground", "Red")])
+    .width(100.0)
+    .on_tapped(|| {})
+    .automation_name("Delete item")
+    .tooltip("Delete the selected item")
+    .padding(8.0)
+    .background(ThemeRef::Accent)
+    .foreground(ThemeRef::AccentText)
+    .opacity(0.8)
+    .grid_row(1)
+    .into();
+# let _ = element;
+```
+
+The widget enum declaration now emits `KeyExt`, one sealed native-modifier accessor,
+`ResourceExt`, `LayoutExt`, `InputExt`, `AccessibilityExt`, `TooltipExt`, `VisualExt`,
+`PaddingExt`, `BackgroundExt`, `TextStyleExt`, and the three attached-layout trait implementations
+from one widget list. This removed duplicated widget matches that omitted newer controls.
+`SwapChainPanel`, `CompositionHost`, and `WebView2` were missing from the erased `with_key` match;
+key dispatch now comes from the authoritative declaration.
+
+The migrations updated tests and samples to retain concrete widgets while adding modifiers, then
+erase them only at insertion. The attached-layout migration found calls made after provider
+wrapping and helper functions that returned `Element` too early. Applying placement before
+`provide`, and returning concrete widget builders from helpers, makes those mistakes visible in the
+types. `TemplatedListBuilder` implements the attached-layout, visual, and styling traits directly
+because it represents a native `Control` outside the widget enum.
+
+The attached-layout traits prove that the target is a concrete native element. They cannot prove
+that the element will later be inserted under the matching Grid, Canvas, or RelativePanel parent.
+
+Styling uses reviewed categories on each authoritative widget declaration:
+
+| Category | Capabilities | Widgets |
+| --- | --- | --- |
+| `Control` | Padding, background, foreground, and fonts | WinUI `Control` descendants |
+| `PaddedPanel` | Padding and background | `Grid`, `StackPanel`, `SwapChainPanel` |
+| `Panel` | Background | `Canvas`, `RelativePanel` |
+| `Text` | Padding, foreground, and fonts | `TextBlock`, `RichTextBlock` |
+| `Border` | Padding and background | `Border` |
+| `Visual` | None | Shapes, images, composition hosts, `WebView2` |
+
+The categories follow both WinUI inheritance and the interfaces used by the backend. They generate
+selective trait implementations without a second widget list. The `SwapChainPanel` category also
+exposed a dispatch gap: it inherits `Grid` padding, but the backend handled only the exact `Grid`
+variant. Padding now dispatches through its `IGrid` interface.
+
+Unsupported calls now fail to compile instead of reaching `diag::unhandled_modifier`. Styling
+methods also leave erased `Element` unavailable, so a modifier cannot silently target a component,
+provider, group, or empty element.
+
+`with_key` and `provide` are structural operations rather than native visual modifiers. `KeyExt`
+provides reconciliation identity, while `ProvideExt` wraps anything convertible into `Element` in
+a context provider. The former `ElementExt` trait and its public modifier accessor have been
+removed.
+
+Widget constructors return concrete builders that implement native capabilities and
+`Into<Element>`. Logical constructors such as `component` and `memo` return `Element`, so only
+structural operations remain available on them. Child builders accept `impl Into<Element>`, and
+invalid native modifier calls fail to compile:
+
+```rust,compile_fail
+# use windows_reactor::*;
+# fn app(_props: &(), _cx: &mut RenderCx) -> Element { Element::Empty }
+component(app, ()).width(100.0);
+```
+
+Styling a component boundary requires an explicit native wrapper:
+
+```rust,ignore
+border(component(app, ())).width(100.0)
+```
+
+Use sealed capability traits for supported property families, including framework-element layout,
+UI-element input, control properties, text styling, panels, shapes, and attached layout
+properties. Generate implementations from explicit capability classifications in the curated
+Reactor configuration plus WinUI inheritance. Raw metadata alone does not encode every useful or
+meaningful property relationship, so generation must support reviewed semantic overrides and emit
+a coverage report.
+
+Attached properties can reject invalid element targets, but cannot always prove that the element
+will later be inserted under the matching parent. Do not claim a stronger compile-time guarantee
+than the builder types can provide.
+
+### Element cardinality
+
+`Fragment` is a child-only collection accepted by `vstack`, `hstack`, `grid`, `Canvas`, and
+`RelativePanel`. It does not implement `Into<Element>`, so components, providers, application
+roots, and single-child controls continue to accept or return zero or one mountable element:
+
+```rust
+# use windows_reactor::*;
+let row = fragment((text_block("Name"), text_block("Value")));
+let panel = vstack((text_block("Header"), row));
+# let _ = panel;
+```
+
+```rust,compile_fail
+# use windows_reactor::*;
+let _ = border(fragment((text_block("a"), text_block("b"))));
+```
+
+`IntoChildren` flattens nested fragments and removes `Element::Empty` while constructing the
+parent's child vector. The reconciler therefore receives a flat slice and does not allocate a
+temporary fragment view. It retains an empty-element filter only for callers that populate public
+widget child vectors directly.
+
+Removing the mount-time child-reference vector saves one allocation per multi-child mount and eight
+bytes per child in the headless benchmark: 64-node mount/unmount fell from 17,568 to 17,056 bytes
+and 271 to 270 allocations; 512 nodes fell from 140,248 to 136,152 bytes and 2,069 to 2,068
+allocations.
+
+Removing `Element::Group` makes the former runtime-invalid cases unrepresentable:
+
+- a fragment as the application root;
+- a fragment returned from a component;
+- a fragment inserted into a single-child control;
+- a keyed fragment whose key would be discarded when flattened.
+
+### Typed element references
+
+`ElementRef<T>` provides identity-stable access to a mounted native element without retaining it
+after unmount. `RenderCx::use_element_ref` creates the reference once for a hook slot, and
+`ElementRefExt::element_ref` attaches it to a compatible concrete widget:
+
+```rust,ignore
+let input = cx.use_element_ref::<TextBoxHandle>();
+let focus_target = input.clone();
+
+vstack((
+    text_box("").element_ref(&input),
+    button("Focus").on_click(move || {
+        let _ = focus_target.focus();
+    }),
+))
+```
+
+The reconciler populates the shared reference after native creation, moves it when the attached
+reference changes during an in-place update, and clears it before native destruction. The public
+reference stores a typed handle only while mounted; it does not expose a permanent raw
+`IInspectable`.
+
+The attachment trait has an associated handle type and is sealed by the existing native capability
+boundary. A `TextBox` accepts `ElementRef<TextBoxHandle>`, while `Image`, `SwapChainPanel`, and
+`CompositionHost` accept their existing handle types. Attaching an incompatible reference does not
+compile.
+
+`ElementRef<TextBoxHandle>::focus` calls WinUI `UIElement.Focus` with
+`FocusState::Programmatic`. It returns `Ok(false)` when the element is not mounted or WinUI rejects
+the request, and preserves COM errors as `Err`. This follows the useful lifecycle behavior of the
+C# Reactor reference API without copying its untyped reference layer, runtime type checks, or
+event-dispatch machinery.
+
+Headless tests cover stable hook identity, mount, in-place reference replacement, removal, and
+pre-destroy clearing. The `ElementRef_TextBoxFocusAndClear` WinUI fixture verifies real focus and
+clearing after host replacement. The `element_ref` sample provides a direct visual focus check.
+
+The host-replacement fixture exposed an existing teardown leak: production and test post-render
+callbacks strongly captured their own `RenderHost`, forming an `Rc` cycle. Post-render and native
+theme/size callbacks now hold `WeakRenderHost`, and dropping the final strong host unmounts the
+native root and runs root hook cleanups. This is required for references, effects, controls, and
+backend state to be released when a window host is replaced or destroyed.
+
+### Architecture migration checklist
+
+Each item should land as a reviewable PR that leaves the existing public widget API working. Do not
+build compatibility mirrors between the old and new ownership models. A temporary adapter is
+acceptable only when it is read-only and its removal is assigned to the next checklist item.
+
+#### 1. Freeze and define the contract
+
+- [x] Seal undocumented reconciler mutation methods and reduce the normal reconciler surface.
+- [x] Document panics as fatal programming errors and backend failures as `Result` values.
+- [ ] Define whole-host invalidation and one-attempt cold mounting after a backend failure.
+- [ ] Classify each current feature as core, deferred, or removed before moving its code.
+- [ ] Keep new feature work frozen until this checklist is complete.
+
+#### 2. Remove recovery complexity
+
+- [x] Remove `ErrorBoundaryElement`, `error_boundary`, fallback state, and subtree panic recovery.
+- [x] Remove `App::on_fault`, `Fault`, and the recovery sample, then replace outer render and
+  callback log-and-continue handling with report-and-abort handling.
+
+Do not retrofit full `Result` propagation through the reconciler that this plan deletes. Until the
+arena path replaces it, the old reconciler may keep its internal unwind guards, poisoning flags,
+and teardown-retry state. Continuing after a panic is removed first because it is less safe than
+temporary process termination for a backend failure.
+
+#### 3. Tighten the public and test boundaries
+
+- [ ] Stop glob-reexporting backend, reconciler, and engine implementation details from `lib.rs`.
+- [ ] Make `Backend`, `Reconciler`, `ControlId`, and `WinUIBackend` private, including mutable
+  reconciler access.
+- [ ] Remove the `test` Cargo feature and `ReconcilerTestExt`.
+- [ ] Move white-box reconciler, backend-fault, and model tests into `windows-reactor` unit modules.
+- [ ] Keep `test_reactor` tests limited to supported public behavior.
+- [ ] Record the resulting public API and add a check that prevents accidental expansion.
+
+#### 4. Remove selective-render bookkeeping
+
+- [ ] Make every state, context, size, and DPI change request a root render.
+- [ ] Render every mounted component during that pass unless ordinary element equality skips native
+  work.
+- [ ] Remove context subscriber sets, forced logical nodes, forced controls, and dirty-ancestor
+  reconstruction.
+- [ ] Remove component memoization paths that require selective descendant traversal.
+- [ ] Measure the simple root-render model before reintroducing any optimization.
+
+#### 5. Introduce one mounted arena
+
+- [ ] Add a private generational `NodeId` arena containing native, component, and provider nodes.
+- [ ] Give every node one parent and make child ownership structural.
+- [ ] Store the previous element and component render state on the arena node that owns them.
+- [ ] Store native handles directly on native nodes and remove backend control-ID lookup.
+- [ ] Store normal children, headers, panes, and other secondary content as explicit node slots.
+- [ ] Store event callback cells and RAII revokers on native nodes.
+- [ ] Make fallible backend operations return `Result` through the arena reconciler.
+- [ ] Stop mutation on the first backend error and mark the complete host invalid.
+- [ ] Make one child-first arena traversal the only teardown path.
+- [ ] Delete `MountedTree`, `MountedLogicalTree`, projection maps, and replaced side tables as their
+  responsibilities move.
+
+#### 6. Restore the minimum complete reconciler
+
+- [ ] Mount and update ordinary native widgets through the arena.
+- [ ] Support components, hooks, providers, post-commit effects, and exact-once cleanup.
+- [ ] Support positional children before keyed reconciliation.
+- [ ] Add keyed reconciliation only after positional ownership passes the model tests.
+- [ ] Preserve typed element references across update and clear them before native release.
+- [ ] Preserve focus, text input state, scroll position, and native identity on successful updates.
+- [ ] Drop an invalid host and permit one cold-mount attempt with a fresh arena and backend state.
+- [ ] Reject stale asynchronous updates after host replacement or unmount.
+
+#### 7. Re-evaluate deferred features
+
+- [ ] Decide whether templated realization belongs in the core or a later optional layer.
+- [ ] If retained, implement realized rows as arena-owned subtrees using the same teardown rules.
+- [ ] Reconsider component memoization only with a measured workload that root rendering fails.
+- [ ] Reconsider recoverable UI boundaries only with an explicit `Result`-based design, never panic
+  rollback.
+- [ ] Keep custom backend and arbitrary native-extension APIs out of the public core.
+
+#### 8. Cut over and delete the old model
+
+- [ ] Switch the production host to the arena reconciler.
+- [ ] Remove old adapters immediately after cutover.
+- [ ] Delete old reconciliation poisoning, teardown-retry, unwind-rollback, and recovery-test
+  machinery.
+- [ ] Delete obsolete fault injectors, maps, flags, and documentation.
+- [ ] Recount production source, containers, unwind boundaries, and public API against this
+  baseline.
+- [ ] Remove the feature freeze only after the exit criteria pass.
+
+### PR discipline
+
+Each architecture PR must:
+
+1. preserve or add a deterministic test for the contract being moved;
+2. move one ownership or failure boundary;
+3. delete the superseded state or path in the same PR;
+4. run the smallest headless suite plus relevant WinUI selftests;
+5. compare allocations when a mounted-node representation or hot path changes;
+6. update this checklist without adding a historical diary.
+
+### Exit criteria
+
+The feature freeze ends when:
+
+- the normal public API contains no backend or reconciler mutation surface;
+- the `test` feature and public white-box hooks are gone;
+- one arena is the only retained logical and native ownership model;
+- the backend owns no parallel control-identity graph;
+- successful updates preserve required WinUI-owned state;
+- a backend failure either cold-mounts a fresh host once or terminates without partial reuse;
+- panic recovery and reconciliation rollback machinery are gone;
+- cleanup and event revocation run exactly once through structural ownership;
+- headless model tests, public API tests, WinUI selftests, coverage floors, and allocation gates
+  pass;
+- production source, public surface, and state-container counts are materially below the current
+  baseline.
