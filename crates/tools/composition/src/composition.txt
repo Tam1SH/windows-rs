@@ -5,7 +5,9 @@
 //   * bindings_lifted.rs — the lifted Microsoft.UI.Composition stack, derived by
 //                          dropping every `// region: system-only` block and
 //                          rewriting `Windows.UI.Composition.` to
-//                          `Microsoft.UI.Composition.`.
+//                          `Microsoft.UI.Composition.` and `Windows.Graphics.` to
+//                          `Microsoft.Graphics.` (the Windows App SDK ships its
+//                          own copies of those namespaces).
 //
 // One filter is the single source of truth for both stacks; the wrapper source
 // (visual.rs, shape.rs, ...) is compiled against whichever module the crate's
@@ -119,20 +121,26 @@ Windows.UI.Composition.Desktop.DesktopWindowTarget
 Windows.Win32.ICompositorDesktopInterop::{CreateDesktopWindowTarget}
 // endregion
 
-// region: system-only
 // Canvas bridge: draw Direct2D content into a composition surface, then paint a
-// visual with it via a surface brush. The graphics-device and drawing-surface
-// interop (ICompositorInterop / ICompositionDrawingSurfaceInterop) exists only on
-// the system stack — lifted Microsoft.UI.Composition has no D2D-surface interop
-// metadata — so the whole bridge is system-only.
+// visual with it via a surface brush. The WinRT half is projected for both stacks;
+// the Windows App SDK mirrors these classes in Microsoft.UI.Composition and the
+// pixel-format enums in Microsoft.Graphics.DirectX.
 Windows.UI.Composition.ICompositor::{CreateSurfaceBrushWithSurface}
 Windows.UI.Composition.CompositionSurfaceBrush
+Windows.UI.Composition.ICompositionSurfaceBrush::{put_Stretch}
+Windows.UI.Composition.CompositionStretch
 Windows.UI.Composition.CompositionGraphicsDevice
 Windows.UI.Composition.ICompositionGraphicsDevice::{CreateDrawingSurface}
 Windows.UI.Composition.CompositionDrawingSurface
 Windows.UI.Composition.ICompositionSurface
 Windows.Graphics.DirectX.DirectXPixelFormat
 Windows.Graphics.DirectX.DirectXAlphaMode
+// region: system-only
+// The COM half. Win32 metadata describes only the Windows.UI.Composition interop
+// interfaces; the Windows App SDK declares its own ICompositorInterop and
+// ICompositionDrawingSurfaceInterop with different IIDs and a different vtable
+// shape, and ships them in a C++ header rather than in metadata. The lifted
+// equivalents are therefore hand-written in `interop_lifted.rs`.
 Windows.Win32.ICompositorInterop::{CreateGraphicsDevice}
 Windows.Win32.ICompositionDrawingSurfaceInterop::{BeginDraw, EndDraw, Resize}
 // endregion

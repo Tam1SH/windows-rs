@@ -166,19 +166,17 @@ impl Compositor {
     }
 
     /// Creates a composition graphics device backed by a Direct2D or DXGI device.
-    #[cfg(feature = "system")]
     pub fn create_graphics_device(
         &self,
         rendering_device: &impl Interface,
     ) -> Result<CompositionGraphicsDevice> {
-        let interop: bindings::ICompositorInterop = self.0.cast()?;
+        let interop: interop::ICompositorInterop = self.0.cast()?;
         let device: windows_core::IUnknown = rendering_device.cast()?;
         let graphics = unsafe { interop.CreateGraphicsDevice(&device)? };
         Ok(CompositionGraphicsDevice(graphics.cast()?))
     }
 
     /// Creates a brush that paints a visual with a composition drawing surface.
-    #[cfg(feature = "system")]
     pub fn create_surface_brush(
         &self,
         surface: &CompositionDrawingSurface,

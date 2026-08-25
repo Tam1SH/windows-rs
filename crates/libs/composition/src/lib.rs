@@ -30,20 +30,31 @@ mod bindings;
 #[path = "bindings_lifted.rs"]
 mod bindings;
 
+// The Direct2D interop half of the canvas bridge. On the system stack the Win32
+// metadata describes it, so it comes out of `bindings` with everything else. The
+// Windows App SDK ships its own interfaces - other IIDs, other vtable - in a
+// header only, so the lifted stack gets them hand-written. Aliasing both to
+// `interop` keeps `surface.rs` and `compositor.rs` stack-agnostic.
+#[cfg(feature = "system")]
+pub(crate) use bindings as interop;
+#[cfg(feature = "reactor")]
+#[allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
+#[path = "interop_lifted.rs"]
+mod interop;
+
 mod animation;
 mod batch;
 mod brush;
 mod color;
 mod compositor;
 mod shape;
+mod surface;
 mod visual;
 
 // Only system composition hosts an HWND directly. Lifted composition is hosted
 // in a WinUI element.
 #[cfg(feature = "system")]
 mod stack;
-#[cfg(feature = "system")]
-mod surface;
 #[cfg(feature = "system")]
 mod target;
 
@@ -70,12 +81,13 @@ pub use shape::{
     CompositionContainerShape, CompositionEllipseGeometry, CompositionGeometry, CompositionShape,
     CompositionShapeCollection, CompositionSpriteShape, Shape, ShapeVisual,
 };
+pub use surface::{
+    CompositionDrawingSurface, CompositionGraphicsDevice, CompositionSurfaceBrush, Stretch,
+};
 pub use visual::{BorderMode, ContainerVisual, SpriteVisual, Visual, VisualCollection};
 
 #[cfg(feature = "system")]
 pub use stack::DispatcherQueueController;
-#[cfg(feature = "system")]
-pub use surface::{CompositionDrawingSurface, CompositionGraphicsDevice, CompositionSurfaceBrush};
 #[cfg(feature = "system")]
 pub use target::DesktopWindowTarget;
 

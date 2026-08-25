@@ -11,7 +11,13 @@ readme = "readme.md"
 
 [features]
 default = []
+# The bridge module is the same either way; the feature only picks which
+# composition stack it is compiled against, because `windows-composition`'s two
+# stacks are mutually exclusive. A reactor app must take `composition-lifted`:
+# enabling plain `composition` alongside `windows-reactor` unifies both stacks
+# into one build and trips that crate's compile_error.
 composition = ["dep:windows-composition", "windows-composition/system"]
+composition-lifted = ["dep:windows-composition", "windows-composition/reactor"]
 
 [dependencies]
 windows-core = { workspace = true }

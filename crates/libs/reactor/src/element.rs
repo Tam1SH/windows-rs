@@ -304,7 +304,7 @@ define_element! {
     RelativePanel: Panel,
     ToggleButton: Control,
     SwapChainPanel: PaddedPanel,
-    CompositionHost: Visual,
+    CompositionHost: Panel,
     WebView2: Visual,
 }
 

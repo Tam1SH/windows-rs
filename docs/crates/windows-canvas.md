@@ -100,14 +100,30 @@ windows-canvas = { version = "0.100", features = ["composition"] }
 windows-composition = { version = "0.100", features = ["system"] }
 ```
 
+A WinUI app takes `composition-lifted` instead. The bridge code is the same; the feature only
+selects which composition stack it compiles against, and the two stacks cannot coexist in one
+build. `windows-reactor`'s own `canvas` feature already selects it, so a reactor app that draws
+into a `CompositionHost` needs nothing further.
+
+```toml
+[dependencies]
+windows-canvas = { version = "0.100", features = ["composition-lifted"] }
+windows-composition = { version = "0.100", default-features = false, features = ["reactor"] }
+```
+
 The composition bridge creates a graphics device and drawing surface from an existing compositor.
 
 `draw` runs inside the surface native `BeginDraw` and `EndDraw` bracket. It returns `Ok(false)` on
 device loss. Recreate the device, graphics device, and surface. Then draw again.
 
 There is no implicit clear. Clear or draw over the full surface. Coordinates are pixels with origin
-`(0, 0)`. The backing-atlas offset is applied for you. This path is system-only. See the
+`(0, 0)`. The backing-atlas offset is applied for you. See the
 [`composition/canvas`](../../crates/samples/composition/canvas) sample.
+
+`draw_with_dpi` is the same call with the session in device-independent pixels. A surface is sized
+in physical pixels and a visual in DIPs, so drawing whose stroke widths and spacings should stay the
+same physical size across display scales allocates the surface at `size * scale` and draws through
+`draw_with_dpi(96.0 * scale, ..)`. It is the drawing-surface counterpart of `SwapChain::set_dpi`.
 
 ## Drawing basics
 
@@ -217,8 +233,8 @@ The safe wrappers are hand-written. They include `GpuDevice`, `SwapChain`, `Draw
 geometry, text, bitmaps, brushes, effects, and render targets.
 
 The reactor integration lives in [`windows-reactor`](windows-reactor.md). It is behind the reactor
-`canvas` feature. The optional `composition` feature connects this crate to
-[`windows-composition`](windows-composition.md).
+`canvas` feature. The optional `composition` and `composition-lifted` features connect this crate to
+the system and lifted stacks of [`windows-composition`](windows-composition.md).
 
 ### Design
 

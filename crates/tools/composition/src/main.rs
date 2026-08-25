@@ -23,11 +23,14 @@ fn main() {
     // API, so the same wrapper source compiles against it. The filter is derived from
     // the one above by dropping system-only regions and rewriting the namespace, so a
     // single filter stays the source of truth for both stacks. Windows.winmd resolves
-    // the shared foundation types (Color, TimeSpan, IVector, numerics).
+    // the shared foundation types (Color, TimeSpan, IVector, numerics), and
+    // Microsoft.Graphics.winmd the App SDK's own DirectX pixel-format enums, which the
+    // lifted CreateDrawingSurface takes in place of the Windows.Graphics ones.
     let lifted_filter = write_lifted_filter();
     builder()
         .inputs([
             "crates/tools/reactor/winmd/Microsoft.UI.winmd",
+            "crates/tools/reactor/winmd/Microsoft.Graphics.winmd",
             "crates/libs/default/Windows.winmd",
         ])
         .output("crates/libs/composition/src/bindings_lifted.rs")
@@ -63,7 +66,10 @@ fn write_lifted_filter() -> std::path::PathBuf {
         if in_system_only {
             continue;
         }
-        lifted.push_str(&line.replace("Windows.UI.Composition.", "Microsoft.UI.Composition."));
+        let line = line
+            .replace("Windows.UI.Composition.", "Microsoft.UI.Composition.")
+            .replace("Windows.Graphics.", "Microsoft.Graphics.");
+        lifted.push_str(&line);
         lifted.push('\n');
     }
 

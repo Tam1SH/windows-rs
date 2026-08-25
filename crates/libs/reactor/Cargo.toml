@@ -18,7 +18,11 @@ readme = "readme.md"
 [features]
 default = []
 test = []
-canvas = ["dep:windows-canvas"]
+# `composition-lifted` rather than plain `composition`: reactor already pins
+# `windows-composition` to the lifted stack, and the two stacks cannot coexist in
+# one build. Selecting it here means a consumer of the canvas bridge cannot pick
+# the wrong one by accident, and it costs no extra dependency.
+canvas = ["dep:windows-canvas", "windows-canvas/composition-lifted"]
 
 [dependencies]
 rustc-hash = { workspace = true }

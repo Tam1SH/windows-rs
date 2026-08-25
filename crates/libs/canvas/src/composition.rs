@@ -1,6 +1,8 @@
-//! The composition bridge (feature `composition`).
+//! The composition bridge (features `composition` and `composition-lifted`).
 //!
 //! Draw Direct2D content into a `windows-composition` [`CompositionDrawingSurface`].
+//! The code is identical on both composition stacks; the feature only selects
+//! which one `windows-composition` is built against.
 //!
 //! ```no_run
 //! use windows_canvas::{
@@ -44,26 +46,81 @@ impl GpuDevice {
 pub trait CanvasCompositionExt {
     /// Redraws the surface: runs `f` to draw, then presents.
     ///
+    /// The session's coordinates are surface pixels.
+    ///
     /// Returns `Ok(false)` if the GPU device was lost and the surface must be
     /// recreated.
-    fn draw(&self, f: impl FnOnce(&DrawingSession<'_>) -> Result<()>) -> Result<bool>;
+    fn draw(&self, f: impl FnOnce(DrawingSession<'_>) -> Result<()>) -> Result<bool>;
+
+    /// Redraws the surface with the session's coordinates in device-independent
+    /// pixels at `dpi`.
+    ///
+    /// A composition surface is sized in physical pixels, so drawing code that
+    /// works in DIPs - and whose stroke widths and spacings are therefore meant
+    /// to grow with the display scale - wants the surface allocated at
+    /// `size * dpi / 96` and drawn through this. It is the drawing-surface
+    /// counterpart of [`SwapChain::set_dpi`](crate::SwapChain::set_dpi).
+    ///
+    /// Returns `Ok(false)` if the GPU device was lost and the surface must be
+    /// recreated.
+    fn draw_with_dpi(
+        &self,
+        dpi: f32,
+        f: impl FnOnce(DrawingSession<'_>) -> Result<()>,
+    ) -> Result<bool>;
 }
 
 impl CanvasCompositionExt for CompositionDrawingSurface {
-    fn draw(&self, f: impl FnOnce(&DrawingSession<'_>) -> Result<()>) -> Result<bool> {
+    fn draw(&self, f: impl FnOnce(DrawingSession<'_>) -> Result<()>) -> Result<bool> {
+        self.draw_at(None, f)
+    }
+
+    fn draw_with_dpi(
+        &self,
+        dpi: f32,
+        f: impl FnOnce(DrawingSession<'_>) -> Result<()>,
+    ) -> Result<bool> {
+        self.draw_at(Some(dpi), f)
+    }
+}
+
+trait DrawAt {
+    fn draw_at(
+        &self,
+        dpi: Option<f32>,
+        f: impl FnOnce(DrawingSession<'_>) -> Result<()>,
+    ) -> Result<bool>;
+}
+
+impl DrawAt for CompositionDrawingSurface {
+    fn draw_at(
+        &self,
+        dpi: Option<f32>,
+        f: impl FnOnce(DrawingSession<'_>) -> Result<()>,
+    ) -> Result<bool> {
         let (context, (offset_x, offset_y)) = match self.begin_draw::<ID2D1DeviceContext>() {
             Ok(v) => v,
             Err(e) if is_device_lost(e.code()) => return Ok(false),
             Err(e) => return Err(e),
         };
 
-        let offset = Matrix3x2::translation(offset_x as f32, offset_y as f32);
+        // The atlas offset is in pixels, but a Direct2D transform applies in the
+        // context's own units. Once the context is in DIPs the translation has to
+        // be expressed in DIPs too, or content lands `dpi / 96` times too far in.
+        let to_session_units = dpi.map_or(1.0, |dpi| 96.0 / dpi);
+        let offset = Matrix3x2::translation(
+            offset_x as f32 * to_session_units,
+            offset_y as f32 * to_session_units,
+        );
 
         // Do not leave a successful begin_draw unpaired if `f` panics.
         let guard = EndDrawGuard(self);
         let draw_result = {
-            let session = DrawingSession::from_borrowed_context(&context, offset);
-            f(&session)
+            let session = match dpi {
+                Some(dpi) => DrawingSession::from_borrowed_context_with_dpi(&context, offset, dpi),
+                None => DrawingSession::from_borrowed_context(&context, offset),
+            };
+            f(session)
         };
         std::mem::forget(guard);
 

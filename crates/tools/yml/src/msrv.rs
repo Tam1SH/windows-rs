@@ -49,6 +49,21 @@ pub fn yml() {
                 continue;
             }
 
+            if name == "windows-canvas" {
+                // Same reason: `composition` and `composition-lifted` differ only
+                // in which composition stack they select, so they cannot be on
+                // together.
+                writeln!(
+                    yml,
+                    r"      - name: Check {name}
+        run:  cargo check -p {name} --features composition
+      - name: Check {name} (lifted composition)
+        run:  cargo check -p {name} --features composition-lifted"
+                )
+                .unwrap();
+                continue;
+            }
+
             writeln!(
                 yml,
                 r"      - name: Check {name}

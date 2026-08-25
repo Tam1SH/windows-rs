@@ -10,7 +10,7 @@
 mod bindings;
 mod bitmap;
 mod color;
-#[cfg(feature = "composition")]
+#[cfg(any(feature = "composition", feature = "composition-lifted"))]
 mod composition;
 mod device;
 mod device_lost;
@@ -31,7 +31,7 @@ use windows_core::*;
 
 pub use bitmap::Bitmap;
 pub use color::ColorF;
-#[cfg(feature = "composition")]
+#[cfg(any(feature = "composition", feature = "composition-lifted"))]
 pub use composition::CanvasCompositionExt;
 pub use device::GpuDevice;
 pub use effect::Effect;

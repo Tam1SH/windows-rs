@@ -129,8 +129,10 @@ Two patterns keep private `bindings::` types out of the public API.
 | --- | --- |
 | `bindings.rs` | Generated flat minimal system bindings for `Windows.UI.Composition` and `ICompositorDesktopInterop`. |
 | `bindings_lifted.rs` | Generated flat minimal lifted bindings for `Microsoft.UI.Composition`. |
+| `interop_lifted.rs` | Hand-written lifted `ICompositorInterop` / `ICompositionDrawingSurfaceInterop`; no metadata describes them. |
 | `stack.rs` | System-only `DispatcherQueueController` bootstrap. |
 | `compositor.rs` | `Compositor` factory for visuals, brushes, shapes, geometries, animations, batches, and system targets. `from_host` adopts a lifted WinUI compositor. |
+| `surface.rs` | Composition graphics device, drawing surface, and surface brush for the Direct2D bridge. |
 | `target.rs` | System-only `DesktopWindowTarget`. |
 | `visual.rs` | Visual wrappers, child collections, and visual properties. Lifted builds expose `Visual::as_raw`. |
 | `shape.rs` | Shape visuals, shape traits, sprite and container shapes, ellipse geometry, and shape collections. |
@@ -148,14 +150,15 @@ inputs and emits two binding modules from one filter.
 
 - System bindings read the default `Windows.winmd` and `Windows.Win32.winmd`. They include
   `Windows.UI.Composition`, `Windows.System`, `ICompositorDesktopInterop`, `HWND`, and `BOOL`.
-- Lifted bindings read `Microsoft.UI.winmd` from the reactor tool inputs and the default
-  `Windows.winmd`. They include `Microsoft.UI.Composition` plus shared `Windows.Foundation` and
-  `Windows.UI.Color` types.
+- Lifted bindings read `Microsoft.UI.winmd` and `Microsoft.Graphics.winmd` from the reactor tool
+  inputs and the default `Windows.winmd`. They include `Microsoft.UI.Composition` and
+  `Microsoft.Graphics.DirectX` plus shared `Windows.Foundation` and `Windows.UI.Color` types.
 
 `composition.txt` is the source filter. `// region: system-only` and `// endregion` mark entries
 that exist only in the system stack. The tool removes those regions for lifted bindings. It also
-rewrites `Windows.UI.Composition.` to `Microsoft.UI.Composition.` Shared `Windows.Foundation` and
-`Windows.UI.Color` entries stay unchanged.
+rewrites `Windows.UI.Composition.` to `Microsoft.UI.Composition.` and `Windows.Graphics.` to
+`Microsoft.Graphics.`, the namespaces the Windows App SDK ships its own copies of. Shared
+`Windows.Foundation` and `Windows.UI.Color` entries stay unchanged.
 
 Edit `composition.txt` to change either stack. Then run `cargo run -p tool_composition` and verify
 the affected crate.
@@ -190,6 +193,10 @@ Reactor's `CompositionHost` widget exposes typed methods on `CompositionHostHand
 
 The host exposes its compositor and accepts a root child visual.
 
+The host is a `Panel` underneath and takes a background brush. That matters beyond looks: a
+composition child visual is invisible to XAML hit-testing, so a host left with a null background
+never sees a pointer. A transparent brush is enough to make hosted content interactive.
+
 This crate provides the lifted binding set and seam helpers for that bridge.
 `Compositor::from_host(&IInspectable)` adopts the element's compositor.
 `Visual::{from_host, as_raw}` adopts or exposes a visual's interop `IInspectable`.
@@ -216,14 +223,28 @@ Win2D's `CanvasComposition`. This crate owns the composition half.
   backing-atlas `(x, y)` pixel offset. `windows-canvas` passes them to
   `DrawingSession::from_borrowed_context(context, offset)`.
 
-The Direct2D drawing lives in `windows-canvas` behind its `composition` feature. Import
-`windows_canvas::CanvasCompositionExt` to use `device.create_graphics_device(&compositor)` and
-`surface.draw(|session| ...)`. The draw method returns `Result<bool>`. `Ok(false)` means device
-loss.
+- `CompositionSurfaceBrush::set_stretch` fits the surface into the visual. A surface is sized in
+  pixels and a visual in DIPs, so a surface allocated for the current display scale wants
+  `Stretch::Fill`.
 
-The bridge is system-only. Lifted `Microsoft.UI.Composition` has no Direct2D surface interop
-metadata. The related filter entries are inside the `system-only` region, and the wrappers use
-`#[cfg(feature = "system")]`.
+The Direct2D drawing lives in `windows-canvas` behind its `composition` (system) and
+`composition-lifted` (reactor) features. Import `windows_canvas::CanvasCompositionExt` to use
+`device.create_graphics_device(&compositor)` and `surface.draw(|session| ...)`, or
+`surface.draw_with_dpi(dpi, |session| ...)` to work in DIPs. The draw method returns
+`Result<bool>`. `Ok(false)` means device loss.
+
+The bridge works on both stacks. The WinRT half is generated for both: the Windows App SDK mirrors
+these classes in `Microsoft.UI.Composition`, and the pixel-format enums in
+`Microsoft.Graphics.DirectX`, which is why the lifted generation also reads
+`Microsoft.Graphics.winmd` and the filter derivation rewrites `Windows.Graphics.` too.
+
+The COM half cannot be generated for the lifted stack. `Windows.Win32.winmd` describes
+`ICompositorInterop` and `ICompositionDrawingSurfaceInterop` only in their `Windows.UI.Composition`
+form; the Windows App SDK declares its own, with different IIDs and - for `ICompositorInterop` - a
+different vtable, in `Microsoft.UI.Composition.Interop.h` rather than in metadata. Those two
+interfaces are therefore hand-written in `interop_lifted.rs`, the one file in this crate that is
+neither generated nor a safe wrapper. `lib.rs` aliases `interop` to `bindings` on the system stack
+and to that module on the lifted one, so `surface.rs` and `compositor.rs` stay stack-agnostic.
 
 ### Testing
 
